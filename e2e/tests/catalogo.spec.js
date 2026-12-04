@@ -93,3 +93,26 @@ test('filtra por categoria e busca combinadas', async ({ page }) => {
   await expect(saude).toBeVisible()
   await expect(govpi).toBeVisible()
 })
+
+test('exibe os resultados no painel de diagnóstico', async ({ page }) => {
+  await page.route('**/api/diagnostics', route => route.fulfill({
+    json: {
+      disponivel: true,
+      inicio: '2026-12-04T17:23:21.586Z',
+      duracaoMs: 150,
+      total: 2,
+      testes: [
+        { nome: 'Página carregada', status: 'passed', duracaoMs: 50 },
+        { nome: 'Serviço encontrado', status: 'failed', duracaoMs: 100 },
+      ],
+    },
+  }))
+
+  await page.goto('/')
+
+  const painel = page.getByRole('region', { name: 'Diagnóstico da aplicação' })
+  await expect(painel).toBeVisible()
+  await expect(painel.getByText('2 testes')).toBeVisible()
+  await expect(painel.getByText('Página carregada — Passou (50 ms)')).toBeVisible()
+  await expect(painel.getByText('Serviço encontrado — failed (100 ms)')).toBeVisible()
+})
