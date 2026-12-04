@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import './App.css'
 
 const statusInfo = {
@@ -11,6 +11,7 @@ function App() {
   const [services, setServices] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [busca, setBusca] = useState('')
 
   useEffect(() => {
     async function loadServices() {
@@ -32,6 +33,20 @@ function App() {
 
     loadServices()
   }, [])
+
+  const servicosFiltrados = services.filter((service) =>
+    service.name
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .includes(
+        busca
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .trim(),
+      ),
+  )
 
   const checkedCount = services.filter(
     (service) => service.status !== 'not_checked',
@@ -89,8 +104,25 @@ function App() {
         {error && <p className="message error">{error}</p>}
 
         {!loading && !error && (
+          <>
+            <label htmlFor="busca-servicos">Buscar serviço</label>
+            <input
+              id="busca-servicos"
+              type="search"
+              placeholder="Digite o nome de um serviço"
+              value={busca}
+              onChange={(event) => setBusca(event.target.value)}
+            />
+
+            {servicosFiltrados.length === 0 && (
+              <p className="message">Nenhum serviço encontrado para essa busca.</p>
+            )}
+          </>
+        )}
+
+        {!loading && !error && (
           <div className="service-list">
-            {services.map((service) => {
+            {servicosFiltrados.map((service) => {
               const status = statusInfo[service.status] ?? {
                 label: 'Ainda sem checagem',
                 className: 'pending',
