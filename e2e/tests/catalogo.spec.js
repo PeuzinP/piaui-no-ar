@@ -68,3 +68,28 @@ test('a busca filtra os serviços pelo nome', async ({ page }) => {
   await expect(saude).toBeVisible()
   await expect(govpi).toBeVisible()
 })
+
+test('filtra por categoria e busca combinadas', async ({ page }) => {
+  await page.goto('/')
+
+  const categoria = page.getByLabel('Categoria')
+  const busca = page.getByRole('searchbox', { name: 'Buscar serviço' })
+  const saude = page.getByRole('heading', { name: 'Piauí Saúde Digital' })
+  const govpi = page.getByRole('heading', { name: 'Portal de Serviços Gov.pi' })
+
+  await expect(saude).toBeVisible()
+  await categoria.selectOption({ label: 'Saúde' })
+  await expect(saude).toBeVisible()
+  await expect(govpi).toHaveCount(0)
+
+  await busca.fill('gov')
+  await expect(page.getByText('Nenhum serviço encontrado para essa busca.')).toBeVisible()
+
+  await categoria.selectOption({ label: 'Todas as categorias' })
+  await expect(govpi).toBeVisible()
+  await expect(saude).toHaveCount(0)
+
+  await busca.clear()
+  await expect(saude).toBeVisible()
+  await expect(govpi).toBeVisible()
+})
