@@ -1,9 +1,13 @@
-﻿import { defineConfig } from '@playwright/test'
+import { defineConfig } from '@playwright/test'
 
 export default defineConfig({
   testDir: './tests',
   workers: 1,
-  reporter: [['list'], ['html', { open: 'never' }]],
+  reporter: [
+    ['list'],
+    ['html', { open: 'never' }],
+    ['json', { outputFile: 'diagnostico/ultima-execucao.json' }],
+  ],
   use: {
     baseURL: 'http://127.0.0.1:5178',
     viewport: { width: 390, height: 844 },

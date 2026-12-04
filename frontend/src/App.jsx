@@ -13,6 +13,8 @@ function App() {
   const [error, setError] = useState('')
   const [busca, setBusca] = useState('')
   const [categoria, setCategoria] = useState('')
+  const [diagnostico, setDiagnostico] = useState(null)
+  const [erroDiagnostico, setErroDiagnostico] = useState('')
 
   useEffect(() => {
     async function loadServices() {
@@ -33,6 +35,20 @@ function App() {
     }
 
     loadServices()
+  }, [])
+
+  useEffect(() => {
+    async function carregarDiagnostico() {
+      try {
+        const resposta = await fetch('/api/diagnostics')
+        if (!resposta.ok) throw new Error('Falha ao consultar diagnóstico')
+        setDiagnostico(await resposta.json())
+      } catch {
+        setErroDiagnostico('Não foi possível carregar o diagnóstico.')
+      }
+    }
+
+    carregarDiagnostico()
   }, [])
 
   const categorias = [...new Set(services.map((service) => service.category).filter(Boolean))]
@@ -171,6 +187,32 @@ function App() {
               )
             })}
           </div>
+        )}
+      </section>
+
+      <section className="services" aria-labelledby="titulo-diagnostico">
+        <h2 id="titulo-diagnostico">Diagnóstico da aplicação</h2>
+        <p>Resultado da última execução local dos testes do Piauí no Ar.</p>
+
+        {erroDiagnostico && <p className="message error">{erroDiagnostico}</p>}
+        {!erroDiagnostico && !diagnostico && <p>Carregando diagnóstico…</p>}
+        {diagnostico && !diagnostico.disponivel && <p>{diagnostico.motivo}</p>}
+
+        {diagnostico?.disponivel && (
+          <>
+            <p>
+              Executado em {new Date(diagnostico.inicio).toLocaleString('pt-BR')}
+              {' · '}{diagnostico.total} testes
+            </p>
+            <ul>
+              {diagnostico.testes.map((teste, indice) => (
+                <li key={`${teste.nome}-${indice}`}>
+                  {teste.nome} — {teste.status === 'passed' ? 'Passou' : teste.status}
+                  {teste.duracaoMs != null && ` (${teste.duracaoMs} ms)`}
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </section>
 
