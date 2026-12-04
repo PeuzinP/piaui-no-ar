@@ -1,4 +1,4 @@
-﻿import { expect, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 
 const nome = 'Piauí Saúde Digital'
 const destino = 'https://app.piauisaudedigital.com.br/'
@@ -43,4 +43,28 @@ test('a interface orienta o cidadão quando o catálogo retorna 503', async ({ p
   await page.goto('/')
   await expect(page.getByText(/Não foi possível carregar os serviços/)).toBeVisible()
   await expect(page.getByRole('link', { name: 'Acessar página oficial' })).toHaveCount(0)
+})
+
+
+test('a busca filtra os serviços pelo nome', async ({ page }) => {
+  await page.goto('/')
+
+  const busca = page.getByRole('searchbox', { name: 'Buscar serviço' })
+  const saude = page.getByRole('heading', { name: 'Piauí Saúde Digital' })
+  const govpi = page.getByRole('heading', { name: 'Portal de Serviços Gov.pi' })
+
+  await expect(saude).toBeVisible()
+  await expect(govpi).toBeVisible()
+
+  await busca.fill('saude')
+  await expect(saude).toBeVisible()
+  await expect(govpi).toHaveCount(0)
+
+  await busca.fill('xyz')
+  await expect(page.getByText('Nenhum serviço encontrado para essa busca.')).toBeVisible()
+  await expect(saude).toHaveCount(0)
+
+  await busca.clear()
+  await expect(saude).toBeVisible()
+  await expect(govpi).toBeVisible()
 })
