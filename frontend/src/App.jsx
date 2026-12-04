@@ -15,6 +15,8 @@ function App() {
   const [categoria, setCategoria] = useState('')
   const [diagnostico, setDiagnostico] = useState(null)
   const [erroDiagnostico, setErroDiagnostico] = useState('')
+  const [githubActions, setGithubActions] = useState(null)
+  const [erroGithub, setErroGithub] = useState('')
 
   useEffect(() => {
     async function loadServices() {
@@ -50,6 +52,24 @@ function App() {
 
     carregarDiagnostico()
   }, [])
+
+  useEffect(() => {
+    async function carregarGithubActions() {
+      try {
+        const resposta = await fetch('/api/github-actions')
+        if (!resposta.ok) throw new Error('Falha ao consultar GitHub Actions')
+        setGithubActions(await resposta.json())
+      } catch {
+        setErroGithub('Não foi possível consultar o GitHub Actions agora.')
+      }
+    }
+
+    carregarGithubActions()
+  }, [])
+
+  const resultadoGithubAntigo = githubActions?.inicio
+    ? Date.now() - new Date(githubActions.inicio).getTime() > 48 * 60 * 60 * 1000
+    : false
 
   const categorias = [...new Set(services.map((service) => service.category).filter(Boolean))]
 
@@ -192,6 +212,39 @@ function App() {
 
       <section className="services" aria-labelledby="titulo-diagnostico">
         <h2 id="titulo-diagnostico">Diagnóstico da aplicação</h2>
+        <h3>Execução no GitHub Actions</h3>
+
+        {erroGithub && <p className="message error">{erroGithub}</p>}
+        {!erroGithub && !githubActions && <p>Consultando GitHub Actions…</p>}
+        {githubActions && !githubActions.disponivel && <p>{githubActions.motivo}</p>}
+
+        {githubActions?.disponivel && (
+          <>
+            <p>
+              {githubActions.estado !== 'completed'
+                ? 'Execução em andamento'
+                : githubActions.resultado === 'success'
+                  ? 'Execução concluída com sucesso'
+                  : githubActions.resultado === 'failure'
+                    ? 'Execução concluída com falha'
+                    : `Execução concluída: ${githubActions.resultado || 'resultado desconhecido'}`}
+            </p>
+            <p>
+              Iniciada em {new Date(githubActions.inicio).toLocaleString('pt-BR')}
+              {' · '}Branch {githubActions.branch}
+            </p>
+            {resultadoGithubAntigo && (
+              <p className="message">
+                A última execução começou há mais de 48 horas. Confira o histórico no GitHub.
+              </p>
+            )}
+            <a href={githubActions.link} target="_blank" rel="noreferrer">
+              Ver execução no GitHub
+            </a>
+          </>
+        )}
+
+        <h3>Execução local</h3>
         <p>Resultado da última execução local dos testes do Piauí no Ar.</p>
 
         {erroDiagnostico && <p className="message error">{erroDiagnostico}</p>}
@@ -207,8 +260,16 @@ function App() {
             <ul>
               {diagnostico.testes.map((teste, indice) => (
                 <li key={`${teste.nome}-${indice}`}>
-                  {teste.nome} — {teste.status === 'passed' ? 'Passou' : teste.status}
+                  {teste.nome} — {
+                    teste.status === 'passed'
+                      ? 'Passou'
+                      : teste.status === 'failed'
+                        ? 'Falhou'
+                        : teste.status
+                  }
                   {teste.duracaoMs != null && ` (${teste.duracaoMs} ms)`}
+                  {teste.etapa && <p>Etapa: {teste.etapa}</p>}
+                  {teste.detalhe && <p>{teste.detalhe}</p>}
                 </li>
               ))}
             </ul>
