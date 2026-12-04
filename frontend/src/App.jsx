@@ -12,6 +12,7 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busca, setBusca] = useState('')
+  const [categoria, setCategoria] = useState('')
 
   useEffect(() => {
     async function loadServices() {
@@ -34,7 +35,10 @@ function App() {
     loadServices()
   }, [])
 
+  const categorias = [...new Set(services.map((service) => service.category).filter(Boolean))]
+
   const servicosFiltrados = services.filter((service) =>
+    (!categoria || service.category === categoria) &&
     service.name
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
@@ -113,6 +117,18 @@ function App() {
               value={busca}
               onChange={(event) => setBusca(event.target.value)}
             />
+
+            <label htmlFor="categoria-servicos">Categoria</label>
+            <select
+              id="categoria-servicos"
+              value={categoria}
+              onChange={(event) => setCategoria(event.target.value)}
+            >
+              <option value="">Todas as categorias</option>
+              {categorias.map((item) => (
+                <option key={item} value={item}>{item}</option>
+              ))}
+            </select>
 
             {servicosFiltrados.length === 0 && (
               <p className="message">Nenhum serviço encontrado para essa busca.</p>
