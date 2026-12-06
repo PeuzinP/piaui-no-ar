@@ -1,10 +1,11 @@
-﻿{
+{
   "name": "piaui-no-ar-e2e",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "playwright test",
-    "report": "playwright show-report"
+    "report": "playwright show-report",
+    "jornadas:monitorar": "node monitorar-jornadas.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2"

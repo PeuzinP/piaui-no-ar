@@ -491,14 +491,15 @@ function App() {
                   </div>
 
                   <h3>{service.name}</h3>
-                  {new URLSearchParams(window.location.search).get('demo') === 'jornada' ? (
-                    <JornadaSimulada servicoId={service.id} />
-                  ) : ['detran-cnh', 'diario-oficial'].includes(service.id) ? (
-                    <JornadaPublica servicoId={service.id} />
+                  {['detran-cnh', 'diario-oficial'].includes(service.id) ? (
+                    <JornadaPublica servicoId={service.id} agoraMonitor={agoraMonitor} />
                   ) : (
                     <p className="service-description">
-                      <strong>Jornada:</strong> Ainda não verificada
+                      <strong>Jornada pública:</strong> Ainda não verificada
                     </p>
+                  )}
+                  {new URLSearchParams(window.location.search).get('demo') === 'jornada' && (
+                    <JornadaSimulada servicoId={service.id} />
                   )}
                   {service.description && <p>{service.description}</p>}
                   <p className="service-description">

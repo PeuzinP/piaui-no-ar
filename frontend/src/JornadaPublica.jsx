@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-export default function JornadaPublica({ servicoId }) {
+export default function JornadaPublica({ servicoId, agoraMonitor }) {
   const [relatorio, setRelatorio] = useState(null)
   const [mensagem, setMensagem] = useState('Consultando última execução…')
 
@@ -8,7 +8,11 @@ export default function JornadaPublica({ servicoId }) {
     const controller = new AbortController()
     const origem = (import.meta.env.VITE_API_ORIGIN || '').replace(/\/$/, '')
 
+    let consultando = false
+
     async function carregar() {
+      if (consultando) return
+      consultando = true
       try {
         const resposta = await fetch(`${origem}/api/jornadas-publicas/${encodeURIComponent(servicoId)}`, {
           signal: controller.signal,
@@ -21,19 +25,34 @@ export default function JornadaPublica({ servicoId }) {
         }
 
         if (!resposta.ok) throw new Error()
-        setRelatorio(await resposta.json())
+        const dados = await resposta.json()
+        if (!controller.signal.aborted) {
+          setRelatorio(dados)
+          setMensagem('')
+        }
       } catch {
         if (!controller.signal.aborted) setMensagem('Não foi possível carregar o relatório')
+      } finally {
+        consultando = false
       }
     }
 
     carregar()
-    return () => controller.abort()
+    const intervalo = setInterval(carregar, 60_000)
+
+    return () => {
+      clearInterval(intervalo)
+      controller.abort()
+    }
   }, [servicoId])
 
   if (!relatorio) {
     return <p className="service-description"><strong>Jornada pública:</strong> {mensagem}</p>
   }
+
+  const horarioExecucao = Date.parse(relatorio.executadoEm)
+  const dataValida = Number.isFinite(horarioExecucao)
+  const desatualizada = dataValida && agoraMonitor - horarioExecucao >= 90 * 60_000
 
   return (
     <div className="service-description">
@@ -41,16 +60,22 @@ export default function JornadaPublica({ servicoId }) {
         <strong>Jornada pública:</strong>{' '}
         {relatorio.concluida ? (servicoId === 'diario-oficial' ? 'Entrega do PDF verificada' : 'Verificada até a entrada') : 'Não concluída'}
       </p>
-      <details>
-        <summary>Ver etapas da jornada pública</summary>
-        <p>
-          Última execução:{' '}
+      <p>
+        {desatualizada && <strong>Jornada desatualizada · </strong>}
+        Última execução:{' '}
+        {dataValida ? (
           <time dateTime={relatorio.executadoEm}>
-            {new Date(relatorio.executadoEm).toLocaleString('pt-BR', {
+            {new Date(horarioExecucao).toLocaleString('pt-BR', {
               timeZone: 'America/Fortaleza',
             })}
           </time>
-        </p>
+        ) : (
+          'Horário não informado'
+        )}
+      </p>
+      <details>
+        <summary>Ver etapas da jornada pública</summary>
+        {mensagem && <p role="status">{mensagem} · Exibindo a última leitura disponível.</p>}
         <ol>
           {relatorio.etapas.map(etapa => (
             <li key={etapa.nome}>
