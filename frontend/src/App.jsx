@@ -167,7 +167,27 @@ function App() {
     .toLowerCase()
     .trim()
 
+  const [agoraMonitor, setAgoraMonitor] = useState(Date.now)
+  const [somenteProblemas, setSomenteProblemas] = useState(false)
+
+  function classificarAtencao(service) {
+    const horario = Date.parse(service.checkedAt)
+    if (!Number.isFinite(horario)) return null
+    if (agoraMonitor - horario > 30 * 60_000) return 'desatualizada'
+
+    if (service.erroChecagem || service.httpStatus >= 400 ||
+        ['offline', 'unavailable'].includes(service.status)) {
+      return 'falha'
+    }
+
+    return null
+  }
+
+  const falhasDetectadas = services.filter(service => classificarAtencao(service) === 'falha').length
+  const checagensDesatualizadas = services.filter(service => classificarAtencao(service) === 'desatualizada').length
+
   const servicosFiltrados = services.filter((service) =>
+    (!somenteProblemas || classificarAtencao(service) !== null) &&
     (!categoria || service.category === categoria) &&
     [service.name, service.description || ''].some((texto) =>
       texto
@@ -178,7 +198,6 @@ function App() {
     ),
   )
 
-  const [agoraMonitor, setAgoraMonitor] = useState(Date.now)
 
   useEffect(() => {
     let ativo = true
@@ -240,19 +259,25 @@ function App() {
       </section>
 
 
-      <section className="summary" aria-label="Resumo do catálogo">
-        <article className="summary-card">
-          <span>Serviços listados</span>
-          <strong>{loading ? '—' : services.length}</strong>
-        </article>
-        <article className="summary-card">
-          <span>Com checagem registrada</span>
-          <strong>{loading ? '—' : checkedCount}</strong>
-        </article>
-        <article className="summary-card">
-          <span>Estado do monitor</span>
-          <strong className="summary-text">Checagem automática</strong>
-        </article>
+      <section className="operational-strip" aria-labelledby="titulo-atencao">
+        <div>
+          <h2 id="titulo-atencao">Atenção operacional</h2>
+          <ul className="operational-metrics">
+            <li><strong>{loading || error ? '—' : checkedCount}</strong> monitorados</li>
+            <li><strong>{loading || error ? '—' : falhasDetectadas}</strong> falhas</li>
+            <li><strong>{loading || error ? '—' : checagensDesatualizadas}</strong> desatualizados</li>
+          </ul>
+        </div>
+        <button
+          className="operational-toggle"
+          type="button"
+          disabled={loading || Boolean(error)}
+          onClick={() => setSomenteProblemas(ativo => !ativo)}
+        >
+          {somenteProblemas
+            ? `Ver todos (${services.length})`
+            : `Ver problemas (${falhasDetectadas + checagensDesatualizadas})`}
+        </button>
       </section>
 
       <section className="services">
@@ -305,8 +330,7 @@ function App() {
         {!loading && !error && (
           <div className="service-list">
             {servicosFiltrados.map((service) => {
-              const desatualizada = Boolean(service.checkedAt)
-                && agoraMonitor - Date.parse(service.checkedAt) > 30 * 60_000
+              const desatualizada = classificarAtencao(service) === 'desatualizada'
               const status = desatualizada
                 ? { label: 'Checagem desatualizada', className: 'pending' }
                 : statusInfo[service.status] ?? {
