@@ -42,6 +42,7 @@ const statusInfo = {
 
 function HistoricoServico({ id }) {
   const [checagens, setChecagens] = useState([])
+  const [incidente, setIncidente] = useState(null)
   const [estado, setEstado] = useState('carregando')
 
   async function abrirHistorico(evento) {
@@ -58,6 +59,7 @@ function HistoricoServico({ id }) {
 
       const dados = await resposta.json()
       setChecagens(dados.checagens.slice(0, 5))
+        setIncidente(dados.incidentes?.[0] ?? null)
       setEstado('pronto')
     } catch {
       setEstado('erro')
@@ -67,6 +69,41 @@ function HistoricoServico({ id }) {
   return (
     <details onToggle={abrirHistorico}>
       <summary>Checagens recentes</summary>
+      {estado === 'pronto' && incidente && (
+        <div className="service-description">
+          <p>
+            <strong>
+              {incidente.estado === 'aberto' ? 'Incidente aberto' : 'Incidente recuperado'}
+            </strong>
+            {' · '}{incidente.falhasConsecutivas}{' '}
+            {incidente.falhasConsecutivas === 1 ? 'falha consecutiva' : 'falhas consecutivas'}
+          </p>
+          <p>
+            Primeira falha no histórico:{' '}
+            <time dateTime={incidente.detectadoEm}>
+              {new Date(incidente.detectadoEm).toLocaleString('pt-BR', {
+                timeZone: 'America/Fortaleza',
+              })}
+            </time>
+            {incidente.inicioIncerto && ' · O início pode ser anterior ao histórico disponível.'}
+          </p>
+          <p>
+            Última falha:{' '}
+            {mensagensChecagem[incidente.ultimoErro] ??
+              (incidente.ultimoHttp != null ? `HTTP ${incidente.ultimoHttp}` : 'Sem resposta HTTP')}
+          </p>
+          {incidente.recuperadoEm && (
+            <p>
+              Recuperação observada:{' '}
+              <time dateTime={incidente.recuperadoEm}>
+                {new Date(incidente.recuperadoEm).toLocaleString('pt-BR', {
+                  timeZone: 'America/Fortaleza',
+                })}
+              </time>
+            </p>
+          )}
+        </div>
+      )}
       {estado === 'carregando' && <p>Carregando histórico…</p>}
       {estado === 'erro' && <p>Não foi possível carregar o histórico. Feche e abra para tentar novamente.</p>}
       {estado === 'pronto' && (

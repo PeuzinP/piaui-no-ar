@@ -1,3 +1,4 @@
+import { agruparIncidentes } from './incidentes.mjs';
 import express from 'express';
 
 const app = express();
@@ -223,7 +224,13 @@ app.get('/api/services/:id/history', (req, res) => {
     .filter((registro) => registro.id === id)
     .reverse();
 
-  res.json({ id, janelaHoras: 24, total: checagens.length, checagens });
+  res.json({
+    id,
+    janelaHoras: 24,
+    total: checagens.length,
+    checagens,
+    incidentes: agruparIncidentes(checagens),
+  });
 });
 
 app.post('/api/services/check', async (req, res) => {
