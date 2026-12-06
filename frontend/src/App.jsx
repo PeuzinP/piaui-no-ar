@@ -1,3 +1,4 @@
+import JornadaPublica from './JornadaPublica.jsx'
 import JornadaSimulada from './JornadaSimulada.jsx'
 import { acessos } from './PortalEditorial.jsx'
 import { useEffect, useState } from 'react'
@@ -490,8 +491,10 @@ function App() {
                   </div>
 
                   <h3>{service.name}</h3>
-                  {service.id === 'govpi' && new URLSearchParams(window.location.search).get('demo') === 'jornada' ? (
-                    <JornadaSimulada />
+                  {new URLSearchParams(window.location.search).get('demo') === 'jornada' ? (
+                    <JornadaSimulada servicoId={service.id} />
+                  ) : service.id === 'detran-cnh' ? (
+                    <JornadaPublica />
                   ) : (
                     <p className="service-description">
                       <strong>Jornada:</strong> Ainda não verificada
