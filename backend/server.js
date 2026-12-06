@@ -452,13 +452,22 @@ app.get('/api/github-actions', async (_req, res) => {
   }
 });
 
-app.get('/api/jornadas-publicas/detran-cnh', async (_req, res) => {
+const arquivosJornadasPublicas = new Map([
+  ['detran-cnh', 'jornada-publica-detran-cnh.json'],
+  ['diario-oficial', 'jornada-publica-diario-oficial.json'],
+]);
+
+app.get('/api/jornadas-publicas/:id', async (req, res) => {
+  const nomeArquivo = arquivosJornadasPublicas.get(req.params.id);
+  if (!nomeArquivo) {
+    return res.status(404).json({ motivo: 'Jornada pública não cadastrada.' });
+  }
   if (process.env.FRONTEND_ORIGIN) {
     res.set('Access-Control-Allow-Origin', process.env.FRONTEND_ORIGIN);
   }
 
   try {
-    const arquivo = new URL('./data/jornada-publica-detran-cnh.json', import.meta.url);
+    const arquivo = new URL(`./data/${nomeArquivo}`, import.meta.url);
     const relatorio = JSON.parse(await lerChecagens(arquivo, 'utf8'));
     res.set('Cache-Control', 'no-store').json(relatorio);
   } catch (erro) {

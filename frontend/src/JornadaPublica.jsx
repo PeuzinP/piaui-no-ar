@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-export default function JornadaPublica() {
+export default function JornadaPublica({ servicoId }) {
   const [relatorio, setRelatorio] = useState(null)
   const [mensagem, setMensagem] = useState('Consultando última execução…')
 
@@ -10,7 +10,7 @@ export default function JornadaPublica() {
 
     async function carregar() {
       try {
-        const resposta = await fetch(`${origem}/api/jornadas-publicas/detran-cnh`, {
+        const resposta = await fetch(`${origem}/api/jornadas-publicas/${encodeURIComponent(servicoId)}`, {
           signal: controller.signal,
           cache: 'no-store',
         })
@@ -29,7 +29,7 @@ export default function JornadaPublica() {
 
     carregar()
     return () => controller.abort()
-  }, [])
+  }, [servicoId])
 
   if (!relatorio) {
     return <p className="service-description"><strong>Jornada pública:</strong> {mensagem}</p>
@@ -39,7 +39,7 @@ export default function JornadaPublica() {
     <div className="service-description">
       <p>
         <strong>Jornada pública:</strong>{' '}
-        {relatorio.concluida ? 'Verificada até a entrada' : 'Não concluída'}
+        {relatorio.concluida ? (servicoId === 'diario-oficial' ? 'Entrega do PDF verificada' : 'Verificada até a entrada') : 'Não concluída'}
       </p>
       <details>
         <summary>Ver etapas da jornada pública</summary>
@@ -61,7 +61,11 @@ export default function JornadaPublica() {
             </li>
           ))}
         </ol>
-        <p>Login, preenchimento e envio da solicitação: não verificados.</p>
+        {servicoId === 'detran-cnh' ? (
+          <p>Login, preenchimento e envio da solicitação: não verificados.</p>
+        ) : (
+          <p>Verificação limitada ao início da entrega do PDF. Conteúdo não analisado.</p>
+        )}
       </details>
     </div>
   )

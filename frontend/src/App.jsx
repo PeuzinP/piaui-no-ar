@@ -493,8 +493,8 @@ function App() {
                   <h3>{service.name}</h3>
                   {new URLSearchParams(window.location.search).get('demo') === 'jornada' ? (
                     <JornadaSimulada servicoId={service.id} />
-                  ) : service.id === 'detran-cnh' ? (
-                    <JornadaPublica />
+                  ) : ['detran-cnh', 'diario-oficial'].includes(service.id) ? (
+                    <JornadaPublica servicoId={service.id} />
                   ) : (
                     <p className="service-description">
                       <strong>Jornada:</strong> Ainda não verificada
