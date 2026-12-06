@@ -210,6 +210,27 @@ function executarChecagens() {
   return checagemEmAndamento;
 }
 
+app.get('/api/incidentes/abertos', (_req, res) => {
+  if (process.env.FRONTEND_ORIGIN) {
+    res.set('Access-Control-Allow-Origin', process.env.FRONTEND_ORIGIN);
+  }
+
+  const recentes = filtrarHistorico(historicoChecagens);
+  const incidentes = [];
+
+  for (const servico of services) {
+    const checagens = recentes.filter(checagem => checagem.id === servico.id);
+    const aberto = agruparIncidentes(checagens).find(incidente => incidente.estado === 'aberto');
+
+    if (aberto) {
+      incidentes.push({ id: servico.id, nome: servico.name, ...aberto });
+    }
+  }
+
+  incidentes.sort((a, b) => Date.parse(b.ultimaFalhaEm) - Date.parse(a.ultimaFalhaEm));
+  res.set('Cache-Control', 'no-store').json({ incidentes });
+});
+
 app.get('/api/services/:id/history', (req, res) => {
   if (process.env.FRONTEND_ORIGIN) {
     res.set('Access-Control-Allow-Origin', process.env.FRONTEND_ORIGIN);
@@ -295,7 +316,50 @@ app.get('/api/diagnostics', async (_req, res) => {
     res.status(500).json({ erro: 'Não foi possível ler o diagnóstico local.' });
   }
 });
-let cacheGithub = null;
+const fsGithub = await import('node:fs/promises');
+const pastaGithub = new URL('./data/', import.meta.url);
+const arquivoUltimoGithub = new URL('github-actions-ultimo.json', pastaGithub);
+const temporarioGithub = new URL('github-actions-ultimo.tmp', pastaGithub);
+
+async function carregarUltimoGithub() {
+  try {
+    const salvo = JSON.parse(await fsGithub.readFile(arquivoUltimoGithub, 'utf8'));
+    return salvo?.disponivel === true ? salvo : null;
+  } catch (erro) {
+    if (erro.code !== 'ENOENT') {
+      console.error('Não foi possível ler o último resultado do GitHub:', erro.message);
+    }
+    return null;
+  }
+}
+
+async function salvarUltimoGithub(resultado) {
+  try {
+    await fsGithub.mkdir(pastaGithub, { recursive: true });
+    await fsGithub.writeFile(temporarioGithub, JSON.stringify(resultado, null, 2), 'utf8');
+    await fsGithub.rename(temporarioGithub, arquivoUltimoGithub);
+  } catch (erro) {
+    console.error('Não foi possível salvar o último resultado do GitHub:', erro.message);
+  }
+}
+
+function consultarGithub(url, opcoes = {}) {
+  const headers = new Headers(opcoes.headers);
+  const token = process.env.GITHUB_ACTIONS_TOKEN?.trim();
+  if (token) headers.set('Authorization', 'Bearer ' + token);
+
+  return fetch(url, { ...opcoes, headers });
+}
+
+function responderComUltimoGithub(res) {
+  return res.set('Cache-Control', 'no-store').json({
+    ...cacheGithub,
+    desatualizado: true,
+    avisoAtualizacao: 'Última execução conhecida. A consulta ao GitHub Actions está temporariamente indisponível.',
+  });
+}
+
+let cacheGithub = await carregarUltimoGithub();
 let cacheGithubAte = 0;
 let consultaGithub = null;
 let falhaGithubAte = 0;
@@ -305,6 +369,7 @@ app.get('/api/github-actions', async (_req, res) => {
     return res.json(cacheGithub);
   }
     if (Date.now() < falhaGithubAte) {
+      if (cacheGithub) return responderComUltimoGithub(res);
       return res.status(503).json({
         disponivel: false,
         motivo: 'A consulta ao GitHub Actions está temporariamente indisponível.'
@@ -313,7 +378,7 @@ app.get('/api/github-actions', async (_req, res) => {
   if (!consultaGithub) {
     consultaGithub = (async () => {
       const url = 'https://api.github.com/repos/PeuzinP/piaui-no-ar/actions/workflows/jornada.yml/runs?branch=main&per_page=1';
-      const resposta = await fetch(url, {
+      const resposta = await consultarGithub(url, {
         headers: {
           Accept: 'application/vnd.github+json',
           'User-Agent': 'Piaui-no-Ar'
@@ -361,7 +426,9 @@ app.get('/api/github-actions', async (_req, res) => {
           }
         : { disponivel: false, motivo: 'Nenhuma execução encontrada.' };
 
+      resultado.consultadoEm = new Date().toISOString();
       cacheGithub = resultado;
+      await salvarUltimoGithub(resultado);
       cacheGithubAte = Date.now() + 5 * 60 * 1000;
       return resultado;
     })().finally(() => {
@@ -377,6 +444,7 @@ app.get('/api/github-actions', async (_req, res) => {
       falhaGithubAte,
       erro.aguardarAte ?? Date.now() + 5 * 60 * 1000
     );
+    if (cacheGithub) return responderComUltimoGithub(res);
     res.status(503).json({
       disponivel: false,
       motivo: 'Não foi possível consultar o GitHub Actions agora.'
@@ -400,6 +468,22 @@ app.get('/api/jornada-demo', async (_req, res) => {
 
 app.listen(PORT, '0.0.0.0', () => {
   const intervaloMs = process.env.MONITOR_TESTE === '1' ? 60_000 : 15 * 60_000;
+
+  if (process.env.MONITOR_AO_INICIAR === '1') {
+    const agora = Date.now();
+    const limite = 30 * 60_000;
+
+    const precisaChecar = services.some(({ id }) => {
+      const horario = Date.parse(ultimasChecagens.get(id)?.checkedAt);
+      return !Number.isFinite(horario) || agora - horario > limite;
+    });
+
+    if (precisaChecar) {
+      executarChecagens().catch((erro) => {
+        console.error('Falha na checagem inicial:', erro);
+      });
+    }
+  }
 
   setInterval(() => {
     executarChecagens().catch((erro) => {

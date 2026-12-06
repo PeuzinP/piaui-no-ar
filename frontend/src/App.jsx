@@ -40,7 +40,7 @@ const statusInfo = {
   offline: { label: 'Indisponível', className: 'unavailable' },
 }
 
-function HistoricoServico({ id }) {
+function HistoricoServico({ id, abrirPorPadrao = false }) {
   const [checagens, setChecagens] = useState([])
   const [incidente, setIncidente] = useState(null)
   const [estado, setEstado] = useState('carregando')
@@ -67,7 +67,7 @@ function HistoricoServico({ id }) {
   }
 
   return (
-    <details onToggle={abrirHistorico}>
+    <details open={abrirPorPadrao || undefined} onToggle={abrirHistorico}>
       <summary>Checagens recentes</summary>
       {estado === 'pronto' && incidente && (
         <div className="service-description">
@@ -129,6 +129,103 @@ function HistoricoServico({ id }) {
         )
       )}
     </details>
+  )
+}
+
+function FilaDeIncidentes() {
+  const [incidentes, setIncidentes] = useState(null)
+  const [erro, setErro] = useState(false)
+  const [selecionado, setSelecionado] = useState(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const origem = (import.meta.env.VITE_API_ORIGIN || '').replace(/\/$/, '')
+    let consultando = false
+
+    async function carregar() {
+      if (consultando) return
+      consultando = true
+
+      try {
+        const resposta = await fetch(`${origem}/api/incidentes/abertos`, {
+          signal: controller.signal,
+        })
+        if (!resposta.ok) throw new Error()
+
+        const { incidentes: atuais } = await resposta.json()
+        if (controller.signal.aborted) return
+
+        setIncidentes(atuais)
+        setErro(false)
+        setSelecionado(id => atuais.some(incidente => incidente.id === id) ? id : null)
+      } catch {
+        if (!controller.signal.aborted) setErro(true)
+      } finally {
+        consultando = false
+      }
+    }
+
+    carregar()
+    const intervalo = setInterval(carregar, 60_000)
+
+    return () => {
+      clearInterval(intervalo)
+      controller.abort()
+    }
+  }, [])
+
+  return (
+    <section className="incident-queue" aria-labelledby="titulo-incidentes">
+      <h2 id="titulo-incidentes">Incidentes abertos</h2>
+
+      {erro && (
+        <p role="status">
+          {incidentes
+            ? 'Não foi possível atualizar a fila. Exibindo a última leitura.'
+            : 'Não foi possível carregar a fila de incidentes.'}
+        </p>
+      )}
+      {!erro && incidentes === null && <p>Carregando incidentes…</p>}
+      {!erro && incidentes?.length === 0 && (
+        <p>Nenhum incidente aberto no histórico recente.</p>
+      )}
+
+      {incidentes?.length > 0 && (
+        <ul className="incident-queue-list">
+          {incidentes.map(incidente => {
+            const aberto = selecionado === incidente.id
+            const evidencia = mensagensChecagem[incidente.ultimoErro] ??
+              (incidente.ultimoHttp != null ? `HTTP ${incidente.ultimoHttp}` : 'Sem resposta HTTP')
+
+            return (
+              <li key={incidente.id}>
+                <div className="incident-queue-row">
+                  <div>
+                    <strong>{incidente.nome}</strong>
+                    <p>
+                      {evidencia} · {incidente.falhasConsecutivas}{' '}
+                      {incidente.falhasConsecutivas === 1 ? 'falha consecutiva' : 'falhas consecutivas'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="operational-toggle"
+                    aria-expanded={aberto}
+                    aria-label={aberto
+                      ? `Fechar histórico de ${incidente.nome}`
+                      : `Ver histórico de ${incidente.nome}`}
+                    onClick={() => setSelecionado(aberto ? null : incidente.id)}
+                  >
+                    {aberto ? 'Fechar histórico' : 'Ver histórico'}
+                  </button>
+                </div>
+                {aberto && <HistoricoServico id={incidente.id} abrirPorPadrao />}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
   )
 }
 
@@ -317,6 +414,8 @@ function App() {
         </button>
       </section>
 
+      <FilaDeIncidentes />
+
       <section className="services">
         <div className="section-heading">
           <div>
@@ -442,6 +541,16 @@ function App() {
         <h3>Execução no GitHub Actions</h3>
 
         {erroGithub && <p className="message error">{erroGithub}</p>}
+        {githubActions?.desatualizado && (
+          <p className="message" role="status">
+            {githubActions.avisoAtualizacao}
+            {githubActions.consultadoEm && (
+              <> Última consulta bem-sucedida: {new Date(githubActions.consultadoEm).toLocaleString('pt-BR', {
+                timeZone: 'America/Fortaleza',
+              })}.</>
+            )}
+          </p>
+        )}
         {!erroGithub && !githubActions && <p>Consultando GitHub Actions…</p>}
         {githubActions && !githubActions.disponivel && <p>{githubActions.motivo}</p>}
 
