@@ -1,0 +1,10 @@
+services:
+  monitor-jornadas:
+    build:
+      context: ./e2e
+      dockerfile: Dockerfile.monitor
+    init: true
+    shm_size: 256m
+    restart: unless-stopped
+    volumes:
+      - monitor-data:/app/backend/data
