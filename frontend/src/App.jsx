@@ -1,5 +1,36 @@
+import JornadaSimulada from './JornadaSimulada.jsx'
+import { acessos } from './PortalEditorial.jsx'
 import { useEffect, useState } from 'react'
 import './App.css'
+
+const plataformasSemMonitoramento = acessos.map(([category, name, description, url]) => ({
+  id: `catalogo-${new URL(url).hostname}-${new URL(url).pathname}`,
+  category,
+  name,
+  description,
+  url,
+  status: 'not_checked',
+  somenteCatalogo: true,
+}))
+
+function montarCatalogo(servicos) {
+  const urlsMonitoradas = new Set(servicos.map(servico => servico.url))
+  return [
+    ...servicos,
+    ...plataformasSemMonitoramento.filter(servico => !urlsMonitoradas.has(servico.url)),
+  ]
+}
+
+const mensagensChecagem = {
+  CERT_HAS_EXPIRED: 'Certificado TLS expirado',
+  ENOTFOUND: 'Falha de DNS',
+  EAI_AGAIN: 'Falha temporária de DNS',
+  ECONNREFUSED: 'Conexão recusada',
+  ECONNRESET: 'Conexão interrompida',
+  TimeoutError: 'Tempo limite excedido',
+  ETIMEDOUT: 'Tempo limite excedido',
+  UND_ERR_CONNECT_TIMEOUT: 'Tempo limite de conexão excedido',
+}
 
 const statusInfo = {
   available: { label: 'Disponível', className: 'available' },
@@ -53,7 +84,7 @@ function HistoricoServico({ id }) {
                 {checagem.status === 'online' ? ' · Disponível' : ' · Indisponível'}
                 {checagem.httpStatus != null
                   ? ` · HTTP ${checagem.httpStatus}`
-                  : ' · Sem resposta HTTP'}
+                  : ` · ${mensagensChecagem[checagem.erroChecagem] ?? 'Sem resposta HTTP'}`}
                 {checagem.responseTimeMs != null && ` · ${checagem.responseTimeMs} ms`}
               </li>
             ))}
@@ -85,7 +116,7 @@ function App() {
         }
 
         const data = await response.json()
-        setServices(data)
+        setServices(montarCatalogo(data))
       } catch {
         setError('Não foi possível carregar os serviços. Confira se o back-end está ativo.')
       } finally {
@@ -165,7 +196,7 @@ function App() {
 
         const dados = await resposta.json()
         if (ativo) {
-          setServices(dados)
+          setServices(montarCatalogo(dados))
           setError('')
         }
       } catch {
@@ -207,6 +238,7 @@ function App() {
           Projeto independente e educacional. Sem vínculo oficial com o Governo do Piauí.
         </p>
       </section>
+
 
       <section className="summary" aria-label="Resumo do catálogo">
         <article className="summary-card">
@@ -288,11 +320,23 @@ function App() {
                     <span className="service-category">Serviço público digital</span>
                     <span className={`status ${status.className}`}>
                       <span className="status-dot" />
-                      {status.label}
+                      {'Página: '}
+                      {service.somenteCatalogo
+                        ? 'Sem monitoramento'
+                        : !desatualizada && service.erroChecagem
+                          ? mensagensChecagem[service.erroChecagem] ?? 'Sem resposta HTTP'
+                          : status.label}
                     </span>
                   </div>
 
                   <h3>{service.name}</h3>
+                  {service.id === 'govpi' && new URLSearchParams(window.location.search).get('demo') === 'jornada' ? (
+                    <JornadaSimulada />
+                  ) : (
+                    <p className="service-description">
+                      <strong>Jornada:</strong> Ainda não verificada
+                    </p>
+                  )}
                   {service.description && <p>{service.description}</p>}
                   <p className="service-description">
                     {service.checkedAt ? (
@@ -313,7 +357,7 @@ function App() {
                     )}
                   </p>
 
-                  <HistoricoServico id={service.id} />
+                  {!service.somenteCatalogo && <HistoricoServico id={service.id} />}
 
                   <a
                     className="service-link"
@@ -330,6 +374,8 @@ function App() {
         )}
       </section>
 
+      <details className="services">
+        <summary>Saúde do monitor</summary>
       <section className="services" aria-labelledby="titulo-diagnostico">
         <h2 id="titulo-diagnostico">Diagnóstico da aplicação</h2>
         <h3>Execução no GitHub Actions</h3>
@@ -396,6 +442,7 @@ function App() {
           </>
         )}
       </section>
+      </details>
 
       <footer className="footer">
         Os estados exibidos dependem de verificações técnicas e podem não refletir

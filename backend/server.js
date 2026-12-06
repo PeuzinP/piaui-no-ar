@@ -19,6 +19,70 @@ const services = [
     description: 'Acesse serviços de saúde digital, incluindo consultas médicas pelo celular.',
     url: 'https://app.piauisaudedigital.com.br/',
     status: 'not_checked'
+  },
+  {
+    id: 'detran-cnh',
+    category: 'Trânsito',
+    name: 'Serviços de CNH',
+    description: 'Renovação, segunda via e processos.',
+    url: 'https://portal.pi.gov.br/detran/servicos-de-cnh/',
+    status: 'not_checked'
+  },
+  {
+    id: 'detran-veiculos',
+    category: 'Trânsito',
+    name: 'Licenciamento e CRLV',
+    description: 'Consulte os serviços de veículo do Detran.',
+    url: 'https://portal.pi.gov.br/detran/',
+    status: 'not_checked'
+  },
+  {
+    id: 'sefaz-ipva',
+    category: 'Tributos',
+    name: 'Consulta de IPVA',
+    description: 'Consulte notificações e emissão de guias.',
+    url: 'https://www.piauidigital.pi.gov.br/portal/servico/sefaz-ipva',
+    status: 'not_checked'
+  },
+  {
+    id: 'portal-servidor',
+    category: 'Servidor',
+    name: 'Portal do Servidor',
+    description: 'Contracheques e informações funcionais.',
+    url: 'https://portaldoservidor.pi.gov.br/',
+    status: 'not_checked'
+  },
+  {
+    id: 'govpi-empresas',
+    category: 'Empresas',
+    name: 'Gov.pi Empresas',
+    description: 'Serviços estaduais para empresas.',
+    url: 'https://www.piauidigital.pi.gov.br/',
+    status: 'not_checked'
+  },
+  {
+    id: 'transparencia',
+    category: 'Transparência',
+    name: 'Portal da Transparência',
+    description: 'Receitas, despesas e dados públicos.',
+    url: 'https://transparencia.pi.gov.br/',
+    status: 'not_checked'
+  },
+  {
+    id: 'diario-oficial',
+    category: 'Transparência',
+    name: 'Diário Oficial',
+    description: 'Edições e atos oficiais do Piauí.',
+    url: 'https://www.diario.pi.gov.br/',
+    status: 'not_checked'
+  },
+  {
+    id: 'fala-br',
+    category: 'Transparência',
+    name: 'Acesso à informação',
+    description: 'Solicite informações pelo Fala.BR.',
+    url: 'https://falabr.cgu.gov.br/',
+    status: 'not_checked'
   }
 ];
 
@@ -96,6 +160,7 @@ async function checarServico(servico) {
   const inicio = performance.now();
   let status = 'offline';
   let httpStatus = null;
+  let erroChecagem = null;
 
   try {
     const resposta = await fetch(servico.url, {
@@ -105,13 +170,16 @@ async function checarServico(servico) {
     httpStatus = resposta.status;
     status = resposta.ok ? 'online' : 'offline';
     await resposta.body?.cancel();
-  } catch {
-    // Se não houve resposta HTTP, httpStatus permanece null.
+  } catch (erro) {
+    if (httpStatus === null) {
+      erroChecagem = erro.cause?.code ?? erro.code ?? erro.name ?? 'UNKNOWN';
+    }
   }
 
   return {
     status,
     httpStatus,
+    erroChecagem,
     responseTimeMs: Math.round(performance.now() - inicio),
     checkedAt: new Date().toISOString(),
   };
@@ -308,6 +376,21 @@ app.get('/api/github-actions', async (_req, res) => {
     });
   }
 });
+
+app.get('/api/jornada-demo', async (_req, res) => {
+  try {
+    const arquivo = new URL('./data/jornada-demo.json', import.meta.url);
+    const relatorio = JSON.parse(await lerChecagens(arquivo, 'utf8'));
+    res.set('Cache-Control', 'no-store').json(relatorio);
+  } catch (erro) {
+    if (erro.code === 'ENOENT') {
+      return res.status(404).json({ motivo: 'A jornada local ainda não foi executada.' });
+    }
+    console.error('Erro ao ler a jornada local:', erro);
+    res.status(500).json({ motivo: 'Não foi possível ler o relatório da jornada.' });
+  }
+});
+
 app.listen(PORT, '0.0.0.0', () => {
   const intervaloMs = process.env.MONITOR_TESTE === '1' ? 60_000 : 15 * 60_000;
 

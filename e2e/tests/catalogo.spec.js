@@ -110,6 +110,7 @@ test('exibe os resultados no painel de diagnóstico', async ({ page }) => {
 
   await page.goto('/')
 
+  await page.getByText('Saúde do monitor', { exact: true }).click()
   const painel = page.getByRole('region', { name: 'Diagnóstico da aplicação' })
   await expect(painel).toBeVisible()
   await expect(painel.getByText('2 testes')).toBeVisible()
@@ -134,6 +135,7 @@ test('exibe o resultado da jornada no GitHub Actions', async ({ page }) => {
 
   await page.goto('/')
 
+  await page.getByText('Saúde do monitor', { exact: true }).click()
   const painel = page.getByRole('region', { name: 'Diagnóstico da aplicação' })
   await expect(painel.getByText('Execução concluída com sucesso')).toBeVisible()
   await expect(painel.getByText(/Branch main/)).toBeVisible()
@@ -157,6 +159,7 @@ test('avisa quando o resultado do GitHub é antigo', async ({ page }) => {
 
   await page.goto('/')
 
+  await page.getByText('Saúde do monitor', { exact: true }).click()
   const painel = page.getByRole('region', { name: 'Diagnóstico da aplicação' })
   await expect(painel.getByText(/última execução começou há mais de 48 horas/)).toBeVisible()
 })
@@ -175,6 +178,7 @@ test('mostra quando a execução do GitHub está em andamento', async ({ page })
 
   await page.goto('/')
 
+  await page.getByText('Saúde do monitor', { exact: true }).click()
   const painel = page.getByRole('region', { name: 'Diagnóstico da aplicação' })
   await expect(painel.getByText('Execução em andamento')).toBeVisible()
   await expect(painel.getByText(/última execução começou há mais de 48 horas/)).toHaveCount(0)
@@ -194,6 +198,7 @@ test('mostra quando a jornada do GitHub falha', async ({ page }) => {
 
   await page.goto('/')
 
+  await page.getByText('Saúde do monitor', { exact: true }).click()
   const painel = page.getByRole('region', { name: 'Diagnóstico da aplicação' })
   await expect(painel.getByText('Execução concluída com falha')).toBeVisible()
   await expect(painel.getByRole('link', { name: 'Ver execução no GitHub' }))
@@ -211,6 +216,7 @@ test('informa quando o GitHub Actions não pode ser consultado', async ({ page }
 
   await page.goto('/')
 
+  await page.getByText('Saúde do monitor', { exact: true }).click()
   const painel = page.getByRole('region', { name: 'Diagnóstico da aplicação' })
   await expect(
     painel.getByText('Não foi possível consultar o GitHub Actions agora.')
