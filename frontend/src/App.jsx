@@ -1,5 +1,36 @@
+import JornadaSimulada from './JornadaSimulada.jsx'
+import { acessos } from './PortalEditorial.jsx'
 import { useEffect, useState } from 'react'
 import './App.css'
+
+const plataformasSemMonitoramento = acessos.map(([category, name, description, url]) => ({
+  id: `catalogo-${new URL(url).hostname}-${new URL(url).pathname}`,
+  category,
+  name,
+  description,
+  url,
+  status: 'not_checked',
+  somenteCatalogo: true,
+}))
+
+function montarCatalogo(servicos) {
+  const urlsMonitoradas = new Set(servicos.map(servico => servico.url))
+  return [
+    ...servicos,
+    ...plataformasSemMonitoramento.filter(servico => !urlsMonitoradas.has(servico.url)),
+  ]
+}
+
+const mensagensChecagem = {
+  CERT_HAS_EXPIRED: 'Certificado TLS expirado',
+  ENOTFOUND: 'Falha de DNS',
+  EAI_AGAIN: 'Falha temporária de DNS',
+  ECONNREFUSED: 'Conexão recusada',
+  ECONNRESET: 'Conexão interrompida',
+  TimeoutError: 'Tempo limite excedido',
+  ETIMEDOUT: 'Tempo limite excedido',
+  UND_ERR_CONNECT_TIMEOUT: 'Tempo limite de conexão excedido',
+}
 
 const statusInfo = {
   available: { label: 'Disponível', className: 'available' },
@@ -9,8 +40,9 @@ const statusInfo = {
   offline: { label: 'Indisponível', className: 'unavailable' },
 }
 
-function HistoricoServico({ id }) {
+function HistoricoServico({ id, abrirPorPadrao = false }) {
   const [checagens, setChecagens] = useState([])
+  const [incidente, setIncidente] = useState(null)
   const [estado, setEstado] = useState('carregando')
 
   async function abrirHistorico(evento) {
@@ -27,6 +59,7 @@ function HistoricoServico({ id }) {
 
       const dados = await resposta.json()
       setChecagens(dados.checagens.slice(0, 5))
+        setIncidente(dados.incidentes?.[0] ?? null)
       setEstado('pronto')
     } catch {
       setEstado('erro')
@@ -34,8 +67,43 @@ function HistoricoServico({ id }) {
   }
 
   return (
-    <details onToggle={abrirHistorico}>
+    <details open={abrirPorPadrao || undefined} onToggle={abrirHistorico}>
       <summary>Checagens recentes</summary>
+      {estado === 'pronto' && incidente && (
+        <div className="service-description">
+          <p>
+            <strong>
+              {incidente.estado === 'aberto' ? 'Incidente aberto' : 'Incidente recuperado'}
+            </strong>
+            {' · '}{incidente.falhasConsecutivas}{' '}
+            {incidente.falhasConsecutivas === 1 ? 'falha consecutiva' : 'falhas consecutivas'}
+          </p>
+          <p>
+            Primeira falha no histórico:{' '}
+            <time dateTime={incidente.detectadoEm}>
+              {new Date(incidente.detectadoEm).toLocaleString('pt-BR', {
+                timeZone: 'America/Fortaleza',
+              })}
+            </time>
+            {incidente.inicioIncerto && ' · O início pode ser anterior ao histórico disponível.'}
+          </p>
+          <p>
+            Última falha:{' '}
+            {mensagensChecagem[incidente.ultimoErro] ??
+              (incidente.ultimoHttp != null ? `HTTP ${incidente.ultimoHttp}` : 'Sem resposta HTTP')}
+          </p>
+          {incidente.recuperadoEm && (
+            <p>
+              Recuperação observada:{' '}
+              <time dateTime={incidente.recuperadoEm}>
+                {new Date(incidente.recuperadoEm).toLocaleString('pt-BR', {
+                  timeZone: 'America/Fortaleza',
+                })}
+              </time>
+            </p>
+          )}
+        </div>
+      )}
       {estado === 'carregando' && <p>Carregando histórico…</p>}
       {estado === 'erro' && <p>Não foi possível carregar o histórico. Feche e abra para tentar novamente.</p>}
       {estado === 'pronto' && (
@@ -53,7 +121,7 @@ function HistoricoServico({ id }) {
                 {checagem.status === 'online' ? ' · Disponível' : ' · Indisponível'}
                 {checagem.httpStatus != null
                   ? ` · HTTP ${checagem.httpStatus}`
-                  : ' · Sem resposta HTTP'}
+                  : ` · ${mensagensChecagem[checagem.erroChecagem] ?? 'Sem resposta HTTP'}`}
                 {checagem.responseTimeMs != null && ` · ${checagem.responseTimeMs} ms`}
               </li>
             ))}
@@ -61,6 +129,103 @@ function HistoricoServico({ id }) {
         )
       )}
     </details>
+  )
+}
+
+function FilaDeIncidentes() {
+  const [incidentes, setIncidentes] = useState(null)
+  const [erro, setErro] = useState(false)
+  const [selecionado, setSelecionado] = useState(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const origem = (import.meta.env.VITE_API_ORIGIN || '').replace(/\/$/, '')
+    let consultando = false
+
+    async function carregar() {
+      if (consultando) return
+      consultando = true
+
+      try {
+        const resposta = await fetch(`${origem}/api/incidentes/abertos`, {
+          signal: controller.signal,
+        })
+        if (!resposta.ok) throw new Error()
+
+        const { incidentes: atuais } = await resposta.json()
+        if (controller.signal.aborted) return
+
+        setIncidentes(atuais)
+        setErro(false)
+        setSelecionado(id => atuais.some(incidente => incidente.id === id) ? id : null)
+      } catch {
+        if (!controller.signal.aborted) setErro(true)
+      } finally {
+        consultando = false
+      }
+    }
+
+    carregar()
+    const intervalo = setInterval(carregar, 60_000)
+
+    return () => {
+      clearInterval(intervalo)
+      controller.abort()
+    }
+  }, [])
+
+  return (
+    <section className="incident-queue" aria-labelledby="titulo-incidentes">
+      <h2 id="titulo-incidentes">Incidentes abertos</h2>
+
+      {erro && (
+        <p role="status">
+          {incidentes
+            ? 'Não foi possível atualizar a fila. Exibindo a última leitura.'
+            : 'Não foi possível carregar a fila de incidentes.'}
+        </p>
+      )}
+      {!erro && incidentes === null && <p>Carregando incidentes…</p>}
+      {!erro && incidentes?.length === 0 && (
+        <p>Nenhum incidente aberto no histórico recente.</p>
+      )}
+
+      {incidentes?.length > 0 && (
+        <ul className="incident-queue-list">
+          {incidentes.map(incidente => {
+            const aberto = selecionado === incidente.id
+            const evidencia = mensagensChecagem[incidente.ultimoErro] ??
+              (incidente.ultimoHttp != null ? `HTTP ${incidente.ultimoHttp}` : 'Sem resposta HTTP')
+
+            return (
+              <li key={incidente.id}>
+                <div className="incident-queue-row">
+                  <div>
+                    <strong>{incidente.nome}</strong>
+                    <p>
+                      {evidencia} · {incidente.falhasConsecutivas}{' '}
+                      {incidente.falhasConsecutivas === 1 ? 'falha consecutiva' : 'falhas consecutivas'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="operational-toggle"
+                    aria-expanded={aberto}
+                    aria-label={aberto
+                      ? `Fechar histórico de ${incidente.nome}`
+                      : `Ver histórico de ${incidente.nome}`}
+                    onClick={() => setSelecionado(aberto ? null : incidente.id)}
+                  >
+                    {aberto ? 'Fechar histórico' : 'Ver histórico'}
+                  </button>
+                </div>
+                {aberto && <HistoricoServico id={incidente.id} abrirPorPadrao />}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
   )
 }
 
@@ -85,7 +250,7 @@ function App() {
         }
 
         const data = await response.json()
-        setServices(data)
+        setServices(montarCatalogo(data))
       } catch {
         setError('Não foi possível carregar os serviços. Confira se o back-end está ativo.')
       } finally {
@@ -136,7 +301,27 @@ function App() {
     .toLowerCase()
     .trim()
 
+  const [agoraMonitor, setAgoraMonitor] = useState(Date.now)
+  const [somenteProblemas, setSomenteProblemas] = useState(false)
+
+  function classificarAtencao(service) {
+    const horario = Date.parse(service.checkedAt)
+    if (!Number.isFinite(horario)) return null
+    if (agoraMonitor - horario > 30 * 60_000) return 'desatualizada'
+
+    if (service.erroChecagem || service.httpStatus >= 400 ||
+        ['offline', 'unavailable'].includes(service.status)) {
+      return 'falha'
+    }
+
+    return null
+  }
+
+  const falhasDetectadas = services.filter(service => classificarAtencao(service) === 'falha').length
+  const checagensDesatualizadas = services.filter(service => classificarAtencao(service) === 'desatualizada').length
+
   const servicosFiltrados = services.filter((service) =>
+    (!somenteProblemas || classificarAtencao(service) !== null) &&
     (!categoria || service.category === categoria) &&
     [service.name, service.description || ''].some((texto) =>
       texto
@@ -147,7 +332,6 @@ function App() {
     ),
   )
 
-  const [agoraMonitor, setAgoraMonitor] = useState(Date.now)
 
   useEffect(() => {
     let ativo = true
@@ -165,7 +349,7 @@ function App() {
 
         const dados = await resposta.json()
         if (ativo) {
-          setServices(dados)
+          setServices(montarCatalogo(dados))
           setError('')
         }
       } catch {
@@ -208,20 +392,29 @@ function App() {
         </p>
       </section>
 
-      <section className="summary" aria-label="Resumo do catálogo">
-        <article className="summary-card">
-          <span>Serviços listados</span>
-          <strong>{loading ? '—' : services.length}</strong>
-        </article>
-        <article className="summary-card">
-          <span>Com checagem registrada</span>
-          <strong>{loading ? '—' : checkedCount}</strong>
-        </article>
-        <article className="summary-card">
-          <span>Estado do monitor</span>
-          <strong className="summary-text">Checagem automática</strong>
-        </article>
+
+      <section className="operational-strip" aria-labelledby="titulo-atencao">
+        <div>
+          <h2 id="titulo-atencao">Atenção operacional</h2>
+          <ul className="operational-metrics">
+            <li><strong>{loading || error ? '—' : checkedCount}</strong> monitorados</li>
+            <li><strong>{loading || error ? '—' : falhasDetectadas}</strong> falhas</li>
+            <li><strong>{loading || error ? '—' : checagensDesatualizadas}</strong> desatualizados</li>
+          </ul>
+        </div>
+        <button
+          className="operational-toggle"
+          type="button"
+          disabled={loading || Boolean(error)}
+          onClick={() => setSomenteProblemas(ativo => !ativo)}
+        >
+          {somenteProblemas
+            ? `Ver todos (${services.length})`
+            : `Ver problemas (${falhasDetectadas + checagensDesatualizadas})`}
+        </button>
       </section>
+
+      <FilaDeIncidentes />
 
       <section className="services">
         <div className="section-heading">
@@ -273,8 +466,7 @@ function App() {
         {!loading && !error && (
           <div className="service-list">
             {servicosFiltrados.map((service) => {
-              const desatualizada = Boolean(service.checkedAt)
-                && agoraMonitor - Date.parse(service.checkedAt) > 30 * 60_000
+              const desatualizada = classificarAtencao(service) === 'desatualizada'
               const status = desatualizada
                 ? { label: 'Checagem desatualizada', className: 'pending' }
                 : statusInfo[service.status] ?? {
@@ -288,11 +480,23 @@ function App() {
                     <span className="service-category">Serviço público digital</span>
                     <span className={`status ${status.className}`}>
                       <span className="status-dot" />
-                      {status.label}
+                      {'Página: '}
+                      {service.somenteCatalogo
+                        ? 'Sem monitoramento'
+                        : !desatualizada && service.erroChecagem
+                          ? mensagensChecagem[service.erroChecagem] ?? 'Sem resposta HTTP'
+                          : status.label}
                     </span>
                   </div>
 
                   <h3>{service.name}</h3>
+                  {service.id === 'govpi' && new URLSearchParams(window.location.search).get('demo') === 'jornada' ? (
+                    <JornadaSimulada />
+                  ) : (
+                    <p className="service-description">
+                      <strong>Jornada:</strong> Ainda não verificada
+                    </p>
+                  )}
                   {service.description && <p>{service.description}</p>}
                   <p className="service-description">
                     {service.checkedAt ? (
@@ -313,7 +517,7 @@ function App() {
                     )}
                   </p>
 
-                  <HistoricoServico id={service.id} />
+                  {!service.somenteCatalogo && <HistoricoServico id={service.id} />}
 
                   <a
                     className="service-link"
@@ -330,11 +534,23 @@ function App() {
         )}
       </section>
 
+      <details className="services">
+        <summary>Saúde do monitor</summary>
       <section className="services" aria-labelledby="titulo-diagnostico">
         <h2 id="titulo-diagnostico">Diagnóstico da aplicação</h2>
         <h3>Execução no GitHub Actions</h3>
 
         {erroGithub && <p className="message error">{erroGithub}</p>}
+        {githubActions?.desatualizado && (
+          <p className="message" role="status">
+            {githubActions.avisoAtualizacao}
+            {githubActions.consultadoEm && (
+              <> Última consulta bem-sucedida: {new Date(githubActions.consultadoEm).toLocaleString('pt-BR', {
+                timeZone: 'America/Fortaleza',
+              })}.</>
+            )}
+          </p>
+        )}
         {!erroGithub && !githubActions && <p>Consultando GitHub Actions…</p>}
         {githubActions && !githubActions.disponivel && <p>{githubActions.motivo}</p>}
 
@@ -396,6 +612,7 @@ function App() {
           </>
         )}
       </section>
+      </details>
 
       <footer className="footer">
         Os estados exibidos dependem de verificações técnicas e podem não refletir

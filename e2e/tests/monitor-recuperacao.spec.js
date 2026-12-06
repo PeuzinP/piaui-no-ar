@@ -45,7 +45,7 @@ test('Gov.pi falha e volta a responder', async ({ page }) => {
   })
 
   await test.step('Mostrar a falha com HTTP 503', async () => {
-    await expect(cartao.getByText('Indisponível', { exact: true })).toBeVisible()
+    await expect(cartao.getByText('Página: Indisponível', { exact: true })).toBeVisible()
     await cartao.getByText('Checagens recentes', { exact: true }).click()
     await expect(cartao.getByRole('listitem')).toContainText('HTTP 503')
   })
@@ -54,11 +54,11 @@ test('Gov.pi falha e volta a responder', async ({ page }) => {
   await test.step('Aguardar a atualização automática sem recarregar', async () => {
     await cartao.getByText('Checagens recentes', { exact: true }).click()
     await page.clock.runFor(60_000)
-    await expect(cartao.getByText('Disponível', { exact: true })).toBeVisible()
+    await expect(cartao.getByText('Página: Disponível', { exact: true })).toBeVisible()
   })
 
   await test.step('Mostrar a recuperação e preservar a falha no histórico', async () => {
-    await expect(cartao.getByText('Disponível', { exact: true })).toBeVisible()
+    await expect(cartao.getByText('Página: Disponível', { exact: true })).toBeVisible()
     await cartao.getByText('Checagens recentes', { exact: true }).click()
 
     const registros = cartao.getByRole('listitem')

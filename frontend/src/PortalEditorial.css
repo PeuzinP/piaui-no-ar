@@ -1,0 +1,103 @@
+.portal-editorial {
+  margin-block: 2.5rem;
+  color: #14293e;
+}
+
+.portal-titulo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.portal-titulo h2 { margin: 0; }
+.portal-titulo a { color: #17467c; text-decoration: underline; }
+
+.portal-slide {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  overflow: hidden;
+  border-radius: 1rem;
+  background: #102f50;
+  color: #fff;
+}
+
+.portal-slide-texto {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: clamp(1.25rem, 4vw, 3.5rem);
+}
+
+.portal-slide-texto :is(h3, p) { margin: 0; }
+.portal-slide-texto h3 { font-size: clamp(1.6rem, 3.3vw, 2.75rem); line-height: 1.1; }
+.portal-meta { font-size: .85rem; font-weight: 650; }
+.portal-slide-texto .portal-meta { color: #b9dafb; }
+
+.portal-slide img {
+  width: 100%;
+  height: 100%;
+  min-height: 18rem;
+  object-fit: cover;
+  background: #204871;
+}
+
+.portal-cta {
+  padding: .65rem 1rem;
+  border-radius: .45rem;
+  background: #e7f3ff;
+  color: #102f50;
+  font-weight: 700;
+}
+
+.portal-controles {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .75rem;
+  margin-top: .75rem;
+}
+
+.portal-controles button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border: 1px solid #b6c9dd;
+  border-radius: .55rem;
+  background: #fff;
+  color: #17467c;
+  font: inherit;
+  cursor: pointer;
+}
+
+.portal-acessos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: .8rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.portal-acessos a {
+  display: grid;
+  gap: .4rem;
+  height: 100%;
+  padding: 1rem;
+  border: 1px solid #d5e0eb;
+  border-radius: .75rem;
+  background: #fff;
+  color: #14293e;
+  text-decoration: none;
+}
+
+.portal-acessos a:hover { border-color: #2360a4; }
+.portal-acessos strong { color: #17467c; }
+.portal-editorial :is(a, button):focus-visible { outline: 3px solid #2b7cce; outline-offset: 4px; }
+
+@media (max-width: 650px) {
+  .portal-slide { grid-template-columns: 1fr; }
+  .portal-slide img { grid-row: 1; height: 13rem; min-height: 0; }
+}
