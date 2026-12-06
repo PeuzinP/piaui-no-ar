@@ -8,6 +8,7 @@ const services = [
     id: 'govpi',
     category: 'Serviços gerais',
     name: 'Portal de Serviços Gov.pi',
+    description: 'Encontre e solicite serviços digitais de órgãos do Governo do Piauí.',
     url: 'https://pidigital.pi.gov.br/',
     status: 'not_checked'
   },
@@ -15,6 +16,7 @@ const services = [
     id: 'piaui-saude-digital',
     category: 'Saúde',
     name: 'Piauí Saúde Digital',
+    description: 'Acesse serviços de saúde digital, incluindo consultas médicas pelo celular.',
     url: 'https://app.piauisaudedigital.com.br/',
     status: 'not_checked'
   }
@@ -28,8 +30,146 @@ app.get('/health', (_req, res) => {
   });
 });
 
+const { mkdir, readFile: lerChecagens, rename, writeFile } =
+  await import('node:fs/promises');
+
+const pastaChecagens = new URL('./data/', import.meta.url);
+const arquivoChecagens = new URL('ultimas-checagens.json', pastaChecagens);
+const arquivoTemporario = new URL('ultimas-checagens.tmp', pastaChecagens);
+const ultimasChecagens = new Map();
+let filaDeGravacao = Promise.resolve();
+let historicoChecagens = [];
+const janelaHistoricoMs = 24 * 60 * 60 * 1000;
+
+function filtrarHistorico(registros) {
+  const limite = Date.now() - janelaHistoricoMs;
+  return registros.filter(({ checkedAt }) => Date.parse(checkedAt) >= limite);
+}
+
+function atualizarChecagens(resultados) {
+  for (const { id, ...resultado } of resultados) {
+    ultimasChecagens.set(id, resultado);
+  }
+}
+
+try {
+  const registros = JSON.parse(await lerChecagens(arquivoChecagens, 'utf8'));
+  if (!Array.isArray(registros)) {
+    throw new Error('Formato inválido no arquivo de checagens.');
+  }
+  atualizarChecagens(registros);
+  historicoChecagens = filtrarHistorico(registros);
+} catch (erro) {
+  if (erro.code !== 'ENOENT') {
+    console.error('Não foi possível carregar as últimas checagens:', erro);
+  }
+}
+
+function salvarChecagens(resultados) {
+  const gravacao = filaDeGravacao.then(async () => {
+    await mkdir(pastaChecagens, { recursive: true });
+    const historico = filtrarHistorico([...historicoChecagens, ...resultados]);
+    const ultimas = new Map(ultimasChecagens);
+
+    for (const { id, ...resultado } of resultados) {
+      ultimas.set(id, resultado);
+    }
+
+    // Mantém a última leitura de cada serviço, mesmo fora da janela do histórico.
+    const idsComHistorico = new Set(historico.map(({ id }) => id));
+    const ultimasAntigas = [...ultimas]
+      .filter(([id]) => !idsComHistorico.has(id))
+      .map(([id, resultado]) => ({ id, ...resultado }));
+
+    const registros = [...ultimasAntigas, ...historico];
+    await writeFile(arquivoTemporario, JSON.stringify(registros, null, 2), 'utf8');
+    await rename(arquivoTemporario, arquivoChecagens);
+    historicoChecagens = historico;
+    atualizarChecagens(resultados);
+  });
+
+  filaDeGravacao = gravacao.catch(() => {});
+  return gravacao;
+}
+
+async function checarServico(servico) {
+  const inicio = performance.now();
+  let status = 'offline';
+  let httpStatus = null;
+
+  try {
+    const resposta = await fetch(servico.url, {
+      signal: AbortSignal.timeout(10_000),
+    });
+
+    httpStatus = resposta.status;
+    status = resposta.ok ? 'online' : 'offline';
+    await resposta.body?.cancel();
+  } catch {
+    // Se não houve resposta HTTP, httpStatus permanece null.
+  }
+
+  return {
+    status,
+    httpStatus,
+    responseTimeMs: Math.round(performance.now() - inicio),
+    checkedAt: new Date().toISOString(),
+  };
+}
+
 app.get('/api/services', (_req, res) => {
-  res.json(services);
+  res.json(services.map((servico) => ({
+    ...servico,
+    ...ultimasChecagens.get(servico.id),
+  })));
+});
+
+let checagemEmAndamento;
+
+function executarChecagens() {
+  checagemEmAndamento ??= (async () => {
+    const resultados = await Promise.all(services.map(async (servico) => ({
+      id: servico.id,
+      ...await checarServico(servico),
+    })));
+    await salvarChecagens(resultados);
+    return resultados;
+  })().finally(() => {
+    checagemEmAndamento = undefined;
+  });
+
+  return checagemEmAndamento;
+}
+
+app.get('/api/services/:id/history', (req, res) => {
+  if (process.env.FRONTEND_ORIGIN) {
+    res.set('Access-Control-Allow-Origin', process.env.FRONTEND_ORIGIN);
+  }
+
+  const { id } = req.params;
+  if (!services.some((servico) => servico.id === id)) {
+    return res.status(404).json({ error: 'Serviço não encontrado.' });
+  }
+
+  const checagens = filtrarHistorico(historicoChecagens)
+    .filter((registro) => registro.id === id)
+    .reverse();
+
+  res.json({ id, janelaHoras: 24, total: checagens.length, checagens });
+});
+
+app.post('/api/services/check', async (req, res) => {
+  const ip = req.socket.remoteAddress;
+  if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip)) {
+    return res.sendStatus(403);
+  }
+
+  try {
+    res.json(await executarChecagens());
+  } catch (erro) {
+    console.error('Não foi possível salvar as checagens:', erro);
+    res.status(500).json({ error: 'Não foi possível salvar as checagens.' });
+  }
 });
 
 app.get('/api/diagnostics', async (_req, res) => {
@@ -83,12 +223,18 @@ app.get('/api/diagnostics', async (_req, res) => {
 let cacheGithub = null;
 let cacheGithubAte = 0;
 let consultaGithub = null;
+let falhaGithubAte = 0;
 
 app.get('/api/github-actions', async (_req, res) => {
   if (cacheGithub && Date.now() < cacheGithubAte) {
     return res.json(cacheGithub);
   }
-
+    if (Date.now() < falhaGithubAte) {
+      return res.status(503).json({
+        disponivel: false,
+        motivo: 'A consulta ao GitHub Actions está temporariamente indisponível.'
+      });
+    }
   if (!consultaGithub) {
     consultaGithub = (async () => {
       const url = 'https://api.github.com/repos/PeuzinP/piaui-no-ar/actions/workflows/jornada.yml/runs?branch=main&per_page=1';
@@ -101,7 +247,28 @@ app.get('/api/github-actions', async (_req, res) => {
       });
 
       if (!resposta.ok) {
-        throw new Error(`GitHub respondeu HTTP ${resposta.status}`);
+        let aguardarAte = Date.now() + 5 * 60 * 1000;
+
+        if (resposta.status === 403 || resposta.status === 429) {
+          const retryAfter = resposta.headers.get('retry-after');
+          const restante = resposta.headers.get('x-ratelimit-remaining');
+          const reset = resposta.headers.get('x-ratelimit-reset');
+
+          if (retryAfter && /^\d+$/.test(retryAfter)) {
+            aguardarAte = Math.max(
+              aguardarAte,
+              Date.now() + Number(retryAfter) * 1000
+            );
+          }
+
+          if (restante === '0' && reset && /^\d+$/.test(reset)) {
+            aguardarAte = Math.max(aguardarAte, Number(reset) * 1000);
+          }
+        }
+
+        const erro = new Error(`GitHub respondeu HTTP ${resposta.status}`);
+        erro.aguardarAte = aguardarAte;
+        throw erro;
       }
 
       const dados = await resposta.json();
@@ -131,6 +298,10 @@ app.get('/api/github-actions', async (_req, res) => {
     res.json(await consultaGithub);
   } catch (erro) {
     console.error('Erro ao consultar GitHub Actions:', erro.message);
+    falhaGithubAte = Math.max(
+      falhaGithubAte,
+      erro.aguardarAte ?? Date.now() + 5 * 60 * 1000
+    );
     res.status(503).json({
       disponivel: false,
       motivo: 'Não foi possível consultar o GitHub Actions agora.'
@@ -138,5 +309,12 @@ app.get('/api/github-actions', async (_req, res) => {
   }
 });
 app.listen(PORT, '0.0.0.0', () => {
+  const intervaloMs = process.env.MONITOR_TESTE === '1' ? 60_000 : 15 * 60_000;
+
+  setInterval(() => {
+    executarChecagens().catch((erro) => {
+      console.error('Falha na checagem automática:', erro);
+    });
+  }, intervaloMs).unref();
   console.log(`Piauí no Ar API ouvindo na porta ${PORT}`);
 });
