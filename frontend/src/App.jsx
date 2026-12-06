@@ -3,8 +3,65 @@ import './App.css'
 
 const statusInfo = {
   available: { label: 'Disponível', className: 'available' },
+  online: { label: 'Disponível', className: 'available' },
   slow: { label: 'Resposta lenta', className: 'slow' },
   unavailable: { label: 'Indisponível', className: 'unavailable' },
+  offline: { label: 'Indisponível', className: 'unavailable' },
+}
+
+function HistoricoServico({ id }) {
+  const [checagens, setChecagens] = useState([])
+  const [estado, setEstado] = useState('carregando')
+
+  async function abrirHistorico(evento) {
+    if (!evento.currentTarget.open) return
+    setEstado('carregando')
+
+    try {
+      const apiOrigin = (import.meta.env.VITE_API_ORIGIN || '').replace(/\/$/, '')
+      const resposta = await fetch(
+        `${apiOrigin}/api/services/${encodeURIComponent(id)}/history`,
+        { cache: 'no-store' },
+      )
+      if (!resposta.ok) throw new Error('Falha ao consultar histórico')
+
+      const dados = await resposta.json()
+      setChecagens(dados.checagens.slice(0, 5))
+      setEstado('pronto')
+    } catch {
+      setEstado('erro')
+    }
+  }
+
+  return (
+    <details onToggle={abrirHistorico}>
+      <summary>Checagens recentes</summary>
+      {estado === 'carregando' && <p>Carregando histórico…</p>}
+      {estado === 'erro' && <p>Não foi possível carregar o histórico. Feche e abra para tentar novamente.</p>}
+      {estado === 'pronto' && (
+        checagens.length === 0 ? (
+          <p>Nenhuma checagem nas últimas 24 horas.</p>
+        ) : (
+          <ul>
+            {checagens.map((checagem) => (
+              <li key={checagem.checkedAt}>
+                <time dateTime={checagem.checkedAt}>
+                  {new Date(checagem.checkedAt).toLocaleString('pt-BR', {
+                    timeZone: 'America/Fortaleza',
+                  })}
+                </time>
+                {checagem.status === 'online' ? ' · Disponível' : ' · Indisponível'}
+                {checagem.httpStatus != null
+                  ? ` · HTTP ${checagem.httpStatus}`
+                  : ' · Sem resposta HTTP'}
+                {checagem.responseTimeMs != null && ` · ${checagem.responseTimeMs} ms`}
+              </li>
+            ))}
+          </ul>
+        )
+      )}
+    </details>
+  )
 }
 
 function App() {
@@ -15,6 +72,8 @@ function App() {
   const [categoria, setCategoria] = useState('')
   const [diagnostico, setDiagnostico] = useState(null)
   const [erroDiagnostico, setErroDiagnostico] = useState('')
+  const [githubActions, setGithubActions] = useState(null)
+  const [erroGithub, setErroGithub] = useState('')
 
   useEffect(() => {
     async function loadServices() {
@@ -51,22 +110,77 @@ function App() {
     carregarDiagnostico()
   }, [])
 
+  useEffect(() => {
+    async function carregarGithubActions() {
+      try {
+        const resposta = await fetch('/api/github-actions')
+        if (!resposta.ok) throw new Error('Falha ao consultar GitHub Actions')
+        setGithubActions(await resposta.json())
+      } catch {
+        setErroGithub('Não foi possível consultar o GitHub Actions agora.')
+      }
+    }
+
+    carregarGithubActions()
+  }, [])
+
+  const resultadoGithubAntigo = githubActions?.inicio
+    ? Date.now() - new Date(githubActions.inicio).getTime() > 48 * 60 * 60 * 1000
+    : false
+
   const categorias = [...new Set(services.map((service) => service.category).filter(Boolean))]
+
+  const buscaNormalizada = busca
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
 
   const servicosFiltrados = services.filter((service) =>
     (!categoria || service.category === categoria) &&
-    service.name
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-      .includes(
-        busca
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '')
-          .toLowerCase()
-          .trim(),
-      ),
+    [service.name, service.description || ''].some((texto) =>
+      texto
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .includes(buscaNormalizada),
+    ),
   )
+
+  const [agoraMonitor, setAgoraMonitor] = useState(Date.now)
+
+  useEffect(() => {
+    let ativo = true
+    let consultando = false
+
+    async function atualizarCatalogo() {
+      if (consultando) return
+      consultando = true
+      setAgoraMonitor(Date.now())
+
+      try {
+        const apiOrigin = (import.meta.env.VITE_API_ORIGIN || '').replace(/\/$/, '')
+        const resposta = await fetch(`${apiOrigin}/api/services`, { cache: 'no-store' })
+        if (!resposta.ok) return
+
+        const dados = await resposta.json()
+        if (ativo) {
+          setServices(dados)
+          setError('')
+        }
+      } catch {
+        // Mantém a última leitura do catálogo se a API falhar.
+      } finally {
+        consultando = false
+      }
+    }
+
+    const intervalo = setInterval(atualizarCatalogo, 60_000)
+    return () => {
+      ativo = false
+      clearInterval(intervalo)
+    }
+  }, [])
 
   const checkedCount = services.filter(
     (service) => service.status !== 'not_checked',
@@ -105,7 +219,7 @@ function App() {
         </article>
         <article className="summary-card">
           <span>Estado do monitor</span>
-          <strong className="summary-text">Em preparação</strong>
+          <strong className="summary-text">Checagem automática</strong>
         </article>
       </section>
 
@@ -116,7 +230,11 @@ function App() {
             <h2>Serviços digitais</h2>
           </div>
           <span className="service-count">
-            {loading ? 'Carregando…' : `${services.length} serviços`}
+            {loading
+              ? 'Carregando…'
+              : `${servicosFiltrados.length} ${
+                  servicosFiltrados.length === 1 ? 'serviço' : 'serviços'
+                }`}
           </span>
         </div>
 
@@ -129,7 +247,7 @@ function App() {
             <input
               id="busca-servicos"
               type="search"
-              placeholder="Digite o nome de um serviço"
+              placeholder="Busque por nome ou descrição"
               value={busca}
               onChange={(event) => setBusca(event.target.value)}
             />
@@ -155,7 +273,11 @@ function App() {
         {!loading && !error && (
           <div className="service-list">
             {servicosFiltrados.map((service) => {
-              const status = statusInfo[service.status] ?? {
+              const desatualizada = Boolean(service.checkedAt)
+                && agoraMonitor - Date.parse(service.checkedAt) > 30 * 60_000
+              const status = desatualizada
+                ? { label: 'Checagem desatualizada', className: 'pending' }
+                : statusInfo[service.status] ?? {
                 label: 'Ainda sem checagem',
                 className: 'pending',
               }
@@ -171,9 +293,27 @@ function App() {
                   </div>
 
                   <h3>{service.name}</h3>
+                  {service.description && <p>{service.description}</p>}
                   <p className="service-description">
-                    A disponibilidade deste serviço ainda não foi monitorada.
+                    {service.checkedAt ? (
+                      <>
+                        Última checagem:{' '}
+                        <time dateTime={service.checkedAt}>
+                          {new Date(service.checkedAt).toLocaleString('pt-BR', {
+                            timeZone: 'America/Fortaleza',
+                          })}
+                        </time>
+                        {service.httpStatus != null
+                          ? ` · HTTP ${service.httpStatus}`
+                          : ' · Sem resposta HTTP'}
+                        {service.responseTimeMs != null && ` · ${service.responseTimeMs} ms`}
+                      </>
+                    ) : (
+                      'A disponibilidade deste serviço ainda não foi monitorada.'
+                    )}
                   </p>
+
+                  <HistoricoServico id={service.id} />
 
                   <a
                     className="service-link"
@@ -192,6 +332,39 @@ function App() {
 
       <section className="services" aria-labelledby="titulo-diagnostico">
         <h2 id="titulo-diagnostico">Diagnóstico da aplicação</h2>
+        <h3>Execução no GitHub Actions</h3>
+
+        {erroGithub && <p className="message error">{erroGithub}</p>}
+        {!erroGithub && !githubActions && <p>Consultando GitHub Actions…</p>}
+        {githubActions && !githubActions.disponivel && <p>{githubActions.motivo}</p>}
+
+        {githubActions?.disponivel && (
+          <>
+            <p>
+              {githubActions.estado !== 'completed'
+                ? 'Execução em andamento'
+                : githubActions.resultado === 'success'
+                  ? 'Execução concluída com sucesso'
+                  : githubActions.resultado === 'failure'
+                    ? 'Execução concluída com falha'
+                    : `Execução concluída: ${githubActions.resultado || 'resultado desconhecido'}`}
+            </p>
+            <p>
+              Iniciada em {new Date(githubActions.inicio).toLocaleString('pt-BR')}
+              {' · '}Branch {githubActions.branch}
+            </p>
+            {resultadoGithubAntigo && (
+              <p className="message">
+                A última execução começou há mais de 48 horas. Confira o histórico no GitHub.
+              </p>
+            )}
+            <a href={githubActions.link} target="_blank" rel="noreferrer">
+              Ver execução no GitHub
+            </a>
+          </>
+        )}
+
+        <h3>Execução local</h3>
         <p>Resultado da última execução local dos testes do Piauí no Ar.</p>
 
         {erroDiagnostico && <p className="message error">{erroDiagnostico}</p>}
@@ -207,8 +380,16 @@ function App() {
             <ul>
               {diagnostico.testes.map((teste, indice) => (
                 <li key={`${teste.nome}-${indice}`}>
-                  {teste.nome} — {teste.status === 'passed' ? 'Passou' : teste.status}
+                  {teste.nome} — {
+                    teste.status === 'passed'
+                      ? 'Passou'
+                      : teste.status === 'failed'
+                        ? 'Falhou'
+                        : teste.status
+                  }
                   {teste.duracaoMs != null && ` (${teste.duracaoMs} ms)`}
+                  {teste.etapa && <p>Etapa: {teste.etapa}</p>}
+                  {teste.detalhe && <p>{teste.detalhe}</p>}
                 </li>
               ))}
             </ul>

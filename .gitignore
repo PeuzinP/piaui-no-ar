@@ -16,3 +16,4 @@ npm-debug.log*
 
 # Arquivos do Windows
 Thumbs.db
+/backend/data/
