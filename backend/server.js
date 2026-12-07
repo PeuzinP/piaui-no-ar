@@ -452,11 +452,44 @@ app.get('/api/github-actions', async (_req, res) => {
   }
 });
 
-app.get('/api/jornada-demo', async (_req, res) => {
+const arquivosJornadasPublicas = new Map([
+  ['detran-cnh', 'jornada-publica-detran-cnh.json'],
+  ['diario-oficial', 'jornada-publica-diario-oficial.json'],
+]);
+
+app.get('/api/jornadas-publicas/:id', async (req, res) => {
+  const nomeArquivo = arquivosJornadasPublicas.get(req.params.id);
+  if (!nomeArquivo) {
+    return res.status(404).json({ motivo: 'Jornada pública não cadastrada.' });
+  }
+  if (process.env.FRONTEND_ORIGIN) {
+    res.set('Access-Control-Allow-Origin', process.env.FRONTEND_ORIGIN);
+  }
+
+  try {
+    const arquivo = new URL(`./data/${nomeArquivo}`, import.meta.url);
+    const relatorio = JSON.parse(await lerChecagens(arquivo, 'utf8'));
+    res.set('Cache-Control', 'no-store').json(relatorio);
+  } catch (erro) {
+    if (erro.code === 'ENOENT') {
+      return res.status(404).json({ motivo: 'A jornada pública ainda não foi executada.' });
+    }
+
+    console.error('Erro ao ler relatório público de CNH:', erro.message);
+    res.status(500).json({ motivo: 'Não foi possível ler a jornada pública.' });
+  }
+});
+
+app.get('/api/jornada-demo/:id', async (req, res) => {
   try {
     const arquivo = new URL('./data/jornada-demo.json', import.meta.url);
     const relatorio = JSON.parse(await lerChecagens(arquivo, 'utf8'));
-    res.set('Cache-Control', 'no-store').json(relatorio);
+    const jornada = relatorio.jornadas?.find(item => item.id === req.params.id);
+    if (!jornada) {
+      return res.status(404).json({ motivo: 'Ainda não há uma jornada local para este serviço.' });
+    }
+
+    res.set('Cache-Control', 'no-store').json(jornada);
   } catch (erro) {
     if (erro.code === 'ENOENT') {
       return res.status(404).json({ motivo: 'A jornada local ainda não foi executada.' });

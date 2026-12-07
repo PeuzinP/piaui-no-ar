@@ -1,0 +1,48 @@
+name: Monitor ARM64
+
+on:
+  push:
+    branches: [feat/portal-cidadao]
+    paths:
+      - .github/workflows/monitor-arm64.yml
+      - e2e/Dockerfile.monitor
+      - e2e/package.json
+      - e2e/package-lock.json
+      - e2e/monitorar-jornadas.mjs
+      - e2e/playwright.jornada-publica.config.js
+      - e2e/jornadas-publicas/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chromium:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Construir a imagem no runner ARM64
+        run: |
+          test "$(uname -m)" = aarch64
+          docker build -t piaui-monitor:arm64 -f e2e/Dockerfile.monitor e2e
+
+      - name: Abrir uma página local no Chromium
+        run: |
+          docker run --rm -i --network none --shm-size=256m \
+            --entrypoint node piaui-monitor:arm64 --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { chromium } from '@playwright/test';
+
+          assert.equal(process.arch, 'arm64');
+          const navegador = await chromium.launch({ headless: true });
+          try {
+            const pagina = await navegador.newPage();
+            await pagina.setContent('<title>Piauí no Ar ARM64</title>');
+            assert.equal(await pagina.title(), 'Piauí no Ar ARM64');
+            console.log('OK: Chromium abriu uma página em ARM64 nativo.');
+          } finally {
+            await navegador.close();
+          }
+          JS

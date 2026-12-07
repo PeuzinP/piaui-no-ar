@@ -1,3 +1,4 @@
+import JornadaPublica from './JornadaPublica.jsx'
 import JornadaSimulada from './JornadaSimulada.jsx'
 import { acessos } from './PortalEditorial.jsx'
 import { useEffect, useState } from 'react'
@@ -370,43 +371,72 @@ function App() {
     (service) => service.status !== 'not_checked',
   ).length
 
+  const ultimoHorario = services.reduce((ultimo, servico) => {
+    const horario = Date.parse(servico.checkedAt)
+    return Number.isFinite(horario) ? Math.max(ultimo, horario) : ultimo
+  }, 0)
+
   return (
-    <main className="page">
+    <main className="page" id="inicio-painel">
+      <a className="atalho" href="#catalogo">Pular para o catálogo</a>
+
       <header className="topbar">
-        <a className="brand" href="/" aria-label="Piauí no Ar, início">
-          <span className="brand-mark">PI</span>
-          <span>Piauí <strong>no Ar</strong></span>
+        <a className="brand" href="#inicio-painel" aria-label="Piauí no Ar, início">
+          <svg width="38" height="38" viewBox="0 0 44 44"
+            aria-hidden="true" focusable="false" style={{ flexShrink: 0 }}>
+            <path fill="#eac18b" fillRule="evenodd"
+              d="M3 35l4-14 5-10 9-4 10 2 6 9 4 17h-9l-2-10-4-7-6-1-5 5-3 13H3z" />
+            <path d="M17 32h5v-6h5" fill="none" stroke="#d2f582"
+              strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="17" cy="32" r="2" fill="#d2f582" />
+            <circle cx="27" cy="26" r="2.5" fill="#d2f582" />
+          </svg>
+          <span>Piau&iacute; no Ar</span>
         </a>
-        <span className="topbar-label">OBSERVATÓRIO INDEPENDENTE</span>
+        <nav aria-label="Navegação do painel">
+          <a href="#titulo-incidentes">Incidentes</a>
+          <a href="#catalogo">Serviços</a>
+          <a href="#monitor" onClick={() => { document.getElementById('monitor').open = true }}>
+            Diagnóstico
+          </a>
+        </nav>
       </header>
 
-      <section className="hero">
-        <p className="eyebrow"><span /> SERVIÇOS DIGITAIS DO PIAUÍ</p>
-        <h1>Os serviços públicos<br />mais perto de você.</h1>
-        <p className="hero-copy">
-          Acompanhe informações sobre o acesso a serviços digitais do Piauí
-          em um só lugar.
-        </p>
-        <p className="notice">
-          Projeto independente e educacional. Sem vínculo oficial com o Governo do Piauí.
-        </p>
-      </section>
+      <div className="hero">
+        <div>
+          <h1>Painel de operações</h1>
+          <p>Disponibilidade das páginas e resultados das jornadas públicas do Piauí.</p>
+        </div>
+        {ultimoHorario > 0 && (
+          <div className="ultima-leitura">
+            <span>Última checagem de página</span>
+            <time dateTime={new Date(ultimoHorario).toISOString()}>
+              {new Date(ultimoHorario).toLocaleString('pt-BR', { timeZone: 'America/Fortaleza' })}
+            </time>
+          </div>
+        )}
+      </div>
 
-
+      <div className="visao-geral">
       <section className="operational-strip" aria-labelledby="titulo-atencao">
         <div>
           <h2 id="titulo-atencao">Atenção operacional</h2>
           <ul className="operational-metrics">
-            <li><strong>{loading || error ? '—' : checkedCount}</strong> monitorados</li>
-            <li><strong>{loading || error ? '—' : falhasDetectadas}</strong> falhas</li>
-            <li><strong>{loading || error ? '—' : checagensDesatualizadas}</strong> desatualizados</li>
+            <li><strong>{loading || error ? '—' : checkedCount}</strong> Serviços monitorados</li>
+            <li><strong>{loading || error ? '—' : falhasDetectadas}</strong> Páginas com falha</li>
+            <li><strong>{loading || error ? '—' : checagensDesatualizadas}</strong> Checagens antigas</li>
           </ul>
         </div>
         <button
           className="operational-toggle"
           type="button"
           disabled={loading || Boolean(error)}
-          onClick={() => setSomenteProblemas(ativo => !ativo)}
+          aria-controls="catalogo"
+          aria-pressed={somenteProblemas}
+          onClick={() => {
+            setSomenteProblemas(ativo => !ativo)
+            document.getElementById('titulo-catalogo').focus()
+          }}
         >
           {somenteProblemas
             ? `Ver todos (${services.length})`
@@ -415,14 +445,14 @@ function App() {
       </section>
 
       <FilaDeIncidentes />
+      </div>
 
-      <section className="services">
+      <section className="services" id="catalogo" aria-labelledby="titulo-catalogo">
         <div className="section-heading">
           <div>
-            <p className="eyebrow">CATÁLOGO PILOTO</p>
-            <h2>Serviços digitais</h2>
+            <h2 id="titulo-catalogo" tabIndex={-1}>Serviços digitais</h2>
           </div>
-          <span className="service-count">
+          <span className="service-count" role="status">
             {loading
               ? 'Carregando…'
               : `${servicosFiltrados.length} ${
@@ -436,6 +466,7 @@ function App() {
 
         {!loading && !error && (
           <>
+            <div className="filtros"><div>
             <label htmlFor="busca-servicos">Buscar serviço</label>
             <input
               id="busca-servicos"
@@ -445,6 +476,7 @@ function App() {
               onChange={(event) => setBusca(event.target.value)}
             />
 
+            </div><div>
             <label htmlFor="categoria-servicos">Categoria</label>
             <select
               id="categoria-servicos"
@@ -456,6 +488,19 @@ function App() {
                 <option key={item} value={item}>{item}</option>
               ))}
             </select>
+            </div></div>
+
+            {(busca || categoria || somenteProblemas) && (
+              <div className="filtros-ativos">
+                <span>{somenteProblemas ? 'Exibindo páginas com falha ou checagem antiga' : 'Catálogo filtrado'}</span>
+                <button type="button" onClick={() => {
+                  setBusca('')
+                  setCategoria('')
+                  setSomenteProblemas(false)
+                  document.getElementById('busca-servicos').focus()
+                }}>Limpar filtros</button>
+              </div>
+            )}
 
             {servicosFiltrados.length === 0 && (
               <p className="message">Nenhum serviço encontrado para essa busca.</p>
@@ -477,7 +522,7 @@ function App() {
               return (
                 <article className="service-card" key={service.id}>
                   <div className="service-card-top">
-                    <span className="service-category">Serviço público digital</span>
+                    <span className="service-category">{service.category || 'Serviço público digital'}</span>
                     <span className={`status ${status.className}`}>
                       <span className="status-dot" />
                       {'Página: '}
@@ -490,14 +535,17 @@ function App() {
                   </div>
 
                   <h3>{service.name}</h3>
-                  {service.id === 'govpi' && new URLSearchParams(window.location.search).get('demo') === 'jornada' ? (
-                    <JornadaSimulada />
+                  {service.description && <p>{service.description}</p>}
+                  {['detran-cnh', 'diario-oficial'].includes(service.id) ? (
+                    <JornadaPublica servicoId={service.id} agoraMonitor={agoraMonitor} />
                   ) : (
                     <p className="service-description">
-                      <strong>Jornada:</strong> Ainda não verificada
+                      <strong>Jornada pública:</strong> Ainda não verificada
                     </p>
                   )}
-                  {service.description && <p>{service.description}</p>}
+                  {new URLSearchParams(window.location.search).get('demo') === 'jornada' && (
+                    <JornadaSimulada servicoId={service.id} />
+                  )}
                   <p className="service-description">
                     {service.checkedAt ? (
                       <>
@@ -534,7 +582,7 @@ function App() {
         )}
       </section>
 
-      <details className="services">
+      <details className="services" id="monitor">
         <summary>Saúde do monitor</summary>
       <section className="services" aria-labelledby="titulo-diagnostico">
         <h2 id="titulo-diagnostico">Diagnóstico da aplicação</h2>
@@ -615,6 +663,7 @@ function App() {
       </details>
 
       <footer className="footer">
+        Piauí no Ar é um projeto independente, sem vínculo oficial com o Governo do Piauí.
         Os estados exibidos dependem de verificações técnicas e podem não refletir
         a experiência de todos os cidadãos.
       </footer>

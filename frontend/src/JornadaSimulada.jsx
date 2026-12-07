@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-export default function JornadaSimulada() {
+export default function JornadaSimulada({ servicoId }) {
   const [relatorio, setRelatorio] = useState(null)
   const [erro, setErro] = useState('')
 
@@ -10,7 +10,7 @@ export default function JornadaSimulada() {
 
     async function carregar() {
       try {
-        const resposta = await fetch(`${origem}/api/jornada-demo`, {
+        const resposta = await fetch(`${origem}/api/jornada-demo/${encodeURIComponent(servicoId)}`, {
           signal: controller.signal,
         })
         if (resposta.status === 404) {
@@ -28,16 +28,23 @@ export default function JornadaSimulada() {
 
     carregar()
     return () => controller.abort()
-  }, [])
+  }, [servicoId])
 
   if (erro || !relatorio) {
     return <p className="service-description">{erro || 'Carregando relatório da jornada…'}</p>
   }
 
   const { etapas, executadoEm } = relatorio
+  const falhas = etapas.flatMap(etapa => etapa.tentativas).filter(tentativa => !tentativa.passou)
+  const concluida = etapas.every(etapa => etapa.tentativas.at(-1)?.passou)
+  const resumo = !concluida
+    ? 'Não concluída'
+    : falhas.length
+      ? `Concluída após ${falhas.length} ${falhas.length === 1 ? 'falha' : 'falhas'}`
+      : 'Concluída na primeira tentativa'
   return (
     <div className="service-description">
-      <p><strong>Jornada simulada:</strong> Concluída após duas falhas</p>
+      <p><strong>Jornada simulada:</strong> {resumo}</p>
 
       <details>
         <summary>Ver etapas da simulação</summary>
@@ -67,10 +74,7 @@ export default function JornadaSimulada() {
           })}
         </ol>
 
-        <p>
-          <strong>Evidência simulada:</strong> a etapa do formulário retornou HTTP 504
-          duas vezes antes de responder HTTP 200. A causa da falha não foi determinada.
-        </p>
+
       </details>
     </div>
   )
