@@ -54,8 +54,9 @@ export default function JornadaPublica({ servicoId, agoraMonitor }) {
   const dataValida = Number.isFinite(horarioExecucao)
   const desatualizada = dataValida && agoraMonitor - horarioExecucao >= 90 * 60_000
 
+  const falha = relatorio.etapas.find(etapa => etapa.passou === false)
   return (
-    <div className="service-description">
+    <div className="jornada" data-estado={desatualizada || mensagem || !dataValida ? 'anterior' : relatorio.concluida ? 'ok' : 'falha'}>
       <p>
         <strong>Jornada pública:</strong>{' '}
         {relatorio.concluida ? (servicoId === 'diario-oficial' ? 'Entrega do PDF verificada' : 'Verificada até a entrada') : 'Não concluída'}
@@ -73,6 +74,9 @@ export default function JornadaPublica({ servicoId, agoraMonitor }) {
           'Horário não informado'
         )}
       </p>
+      {!relatorio.concluida && falha && (
+        <p className="etapa-falha">Etapa com falha: {falha.nome}</p>
+      )}
       <details>
         <summary>Ver etapas da jornada pública</summary>
         {mensagem && <p role="status">{mensagem} · Exibindo a última leitura disponível.</p>}
