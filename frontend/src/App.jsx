@@ -142,12 +142,14 @@ function HistoricoChecagens({ id }) {
             </thead>
             <tbody role="rowgroup">
               {checagens.map(checagem => (
-                <tr key={checagem.checkedAt} role="row">
+                <tr key={checagem.attemptId ?? checagem.checkedAt} role="row">
                   <td role="cell"><span aria-hidden="true">Horário</span><Horario valor={checagem.checkedAt} /></td>
                   <td role="cell">
                     <span aria-hidden="true">Resultado</span>
                     <div>
-                      <strong>{statusInfo[checagem.status]?.label ?? 'Sem informação'}</strong>
+                      <strong>{(checagem.outcome === 'no_response' || (checagem.httpStatus == null && checagem.erroChecagem))
+                        ? 'Falha na coleta'
+                        : statusInfo[checagem.status]?.label ?? 'Sem informação'}</strong>
                       {checagem.erroChecagem && <p>{mensagensChecagem[checagem.erroChecagem] ?? checagem.erroChecagem}</p>}
                     </div>
                   </td>

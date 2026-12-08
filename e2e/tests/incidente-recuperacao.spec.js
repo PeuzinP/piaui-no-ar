@@ -5,8 +5,8 @@ test('encerra o incidente após recuperação sem recarregar o painel', async ({
   const falhas = [1, 2, 3, 4].map(minuto => ({
     checkedAt: `2026-12-06T15:0${minuto}:00.000Z`,
     status: 'offline',
-    httpStatus: null,
-    erroChecagem: 'CERT_HAS_EXPIRED',
+    httpStatus: 503,
+    erroChecagem: null,
     responseTimeMs: 17,
   }))
 
@@ -59,7 +59,7 @@ test('encerra o incidente após recuperação sem recarregar o painel', async ({
   const modal = page.getByRole('dialog', { name: 'Checagens recentes Portal do Servidor' })
 
   await test.step('Mostra um incidente aberto com quatro falhas', async () => {
-    await expect(cartao.getByText('Página: Certificado TLS expirado', { exact: true })).toBeVisible()
+    await expect(cartao.getByText('Página: Indisponível', { exact: true })).toBeVisible()
     await detalhes.click()
     await expect(modal.getByText('Incidente aberto', { exact: true })).toBeVisible()
     await expect(modal.getByText(/4 falhas consecutivas/)).toBeVisible()

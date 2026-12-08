@@ -34,6 +34,7 @@ export default defineConfig({
         PIAUI_DATA_DIR: process.env.PIAUI_E2E_DATA_DIR,
         GITHUB_ACTIONS_OFFLINE: '1',
         MONITOR_AO_INICIAR: '0',
+        MONITOR_PERIODICO: '0',
       },
       url: 'http://127.0.0.1:3100/health',
     },

@@ -1,3 +1,8 @@
+export function semRespostaHttp(checagem) {
+  return checagem?.outcome === 'no_response' ||
+    (checagem != null && checagem.httpStatus == null && Boolean(checagem.erroChecagem))
+}
+
 export function agruparIncidentes(checagens) {
   const ordenadas = [...checagens].sort(
     (a, b) => Date.parse(a.checkedAt) - Date.parse(b.checkedAt),
@@ -8,6 +13,7 @@ export function agruparIncidentes(checagens) {
   let assinaturaAnterior
 
   for (const checagem of ordenadas) {
+    if (semRespostaHttp(checagem)) continue
     const falhou = ['offline', 'unavailable'].includes(checagem.status)
     const passou = ['online', 'available', 'slow'].includes(checagem.status)
 
@@ -29,8 +35,7 @@ export function agruparIncidentes(checagens) {
       aberto.ultimaFalhaEm = checagem.checkedAt
       aberto.ultimoErro = checagem.erroChecagem ?? null
       aberto.ultimoHttp = checagem.httpStatus ?? null
-      const assinatura = checagem.httpStatus >= 500 ? `HTTP ${checagem.httpStatus}`
-        : checagem.erroChecagem === 'CERT_HAS_EXPIRED' ? checagem.erroChecagem : null
+      const assinatura = checagem.httpStatus >= 500 ? `HTTP ${checagem.httpStatus}` : null
       if (assinatura && assinaturaAnterior === assinatura && aberto.ultimaObservacaoEm !== checagem.checkedAt) {
         aberto.confirmadoEm ??= checagem.checkedAt
         aberto.evidenciaConfirmada ??= { http: checagem.httpStatus, codigoErro: checagem.erroChecagem }
