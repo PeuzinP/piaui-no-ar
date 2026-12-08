@@ -2,9 +2,11 @@ services:
   backend:
     build:
       context: ./backend
+    environment:
+      MONITOR_AO_INICIAR: "1"
     volumes:
       - ./e2e/diagnostico:/e2e/diagnostico:ro
-      - monitor-data:/app/data  
+      - monitor-data:/app/data
     ports:
       - "3000:3000"
     restart: unless-stopped

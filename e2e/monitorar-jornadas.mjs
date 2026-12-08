@@ -13,11 +13,9 @@ function executarRodada() {
     const processo = spawn(process.execPath, [
       playwright,
       'test',
-      'detran-cnh.spec.mjs',
-      'diario-oficial.spec.mjs',
       '--config=playwright.jornada-publica.config.js',
       '--max-failures=0',
-      '--global-timeout=120000',
+      '--global-timeout=720000',
       '--reporter=line',
     ], {
       cwd: pasta,

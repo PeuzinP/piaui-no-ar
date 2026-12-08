@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
+import ModalServico from './ModalServico.jsx'
 
-export default function JornadaSimulada({ servicoId }) {
+export default function JornadaSimulada({ servicoId, nome }) {
   const [relatorio, setRelatorio] = useState(null)
   const [erro, setErro] = useState('')
+  const [gatilho, setGatilho] = useState(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -46,8 +48,10 @@ export default function JornadaSimulada({ servicoId }) {
     <div className="service-description">
       <p><strong>Jornada simulada:</strong> {resumo}</p>
 
-      <details>
-        <summary>Ver etapas da simulação</summary>
+      <button type="button" className="operational-toggle" aria-haspopup="dialog"
+        onClick={evento => setGatilho(evento.currentTarget)}>Ver etapas da simulação</button>
+      {gatilho && (
+      <ModalServico titulo="Jornada simulada" servico={nome} gatilho={gatilho} aoFechar={() => setGatilho(null)}>
         <p>Playwright executado em aplicação local às {new Date(executadoEm).toLocaleString('pt-BR', { timeZone: 'America/Fortaleza' })}. Nenhum login ou pedido foi enviado ao Gov.pi.</p>
 
         <ol>
@@ -75,7 +79,8 @@ export default function JornadaSimulada({ servicoId }) {
         </ol>
 
 
-      </details>
+      </ModalServico>
+      )}
     </div>
   )
 }

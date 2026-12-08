@@ -8,6 +8,7 @@ test('mostra falha de TLS na jornada mesmo com o catálogo de CNH disponível', 
       category: 'Trânsito',
       url: 'https://portal.pi.gov.br/detran/servicos-de-cnh/',
       status: 'online',
+      jornadaPublica: 'Verificada até a entrada',
       httpStatus: 200,
       checkedAt: new Date().toISOString(),
     }],
@@ -50,12 +51,14 @@ test('mostra falha de TLS na jornada mesmo com o catálogo de CNH disponível', 
   await expect(cartao.getByText('Página: Disponível', { exact: true })).toBeVisible()
   await expect(cartao.getByText('Jornada pública: Não concluída')).toBeVisible()
 
-  await cartao.getByText('Ver etapas da jornada pública', { exact: true }).click()
+  await cartao.getByRole('button', { name: 'Jornada pública' }).click()
 
-  const etapaComFalha = cartao.getByRole('listitem').filter({
+  const modal = page.getByRole('dialog', { name: 'Jornada pública Serviços de CNH' })
+  const etapaComFalha = modal.getByRole('listitem').filter({
     hasText: 'Abrir renovação e verificar a entrada',
   })
 
-  await expect(etapaComFalha).toContainText('ERR_CERT_DATE_INVALID')
-  await expect(cartao.getByText('Login, preenchimento e envio da solicitação: não verificados.')).toBeVisible()
+  await etapaComFalha.getByText('Ver evidências', { exact: true }).click()
+  await expect(etapaComFalha.getByText('ERR_CERT_DATE_INVALID', { exact: true })).toBeVisible()
+  await expect(modal.getByText('Login, preenchimento e envio da solicitação: não verificados.')).toBeVisible()
 })

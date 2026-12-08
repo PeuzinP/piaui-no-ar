@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { mkdir, rename, writeFile } from 'node:fs/promises'
+import { salvarRelatorio } from './relatorios.mjs'
 
 const portal = 'https://www.diario.pi.gov.br/doe/'
 const hostOficial = new URL(portal).hostname
@@ -148,8 +148,6 @@ test('verifica a entrega de uma edição pública do Diário Oficial', async ({ 
       }
     })
   } finally {
-    const pasta = new URL('../../backend/data/', import.meta.url)
-    const temporario = new URL('jornada-publica-diario-oficial.tmp', pasta)
     const relatorio = {
       id: 'diario-oficial',
       origem: 'portal-publico-oficial',
@@ -158,8 +156,6 @@ test('verifica a entrega de uma edição pública do Diário Oficial', async ({ 
       etapas,
     }
 
-    await mkdir(pasta, { recursive: true })
-    await writeFile(temporario, JSON.stringify(relatorio, null, 2), 'utf8')
-    await rename(temporario, new URL('jornada-publica-diario-oficial.json', pasta))
+    await salvarRelatorio(relatorio)
   }
 })
