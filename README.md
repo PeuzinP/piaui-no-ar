@@ -120,6 +120,16 @@ Para rodar continuamente as dez jornadas sem Docker, use `npm.cmd run jornadas:m
 
 ## Situação do projeto
 
-O painel usa azul-petróleo, verde-lima e uma marca inspirada na Pedra Furada da Serra da Capivara.
+O painel usa azul-petróleo e verde-lima. A logo e o favicon trazem o mapa do Piauí com um pulso e estão em `frontend/public/marcas/`.
 
 O Piauí no Ar é um projeto educacional independente, sem vínculo oficial com o Governo do Piauí ou com a ETIPI.
+
+### Prévia do link
+
+O cartão Open Graph de 1200 × 630 px está em `frontend/public/marcas/piaui-no-ar-og.png`. Para publicar, use a URL HTTPS do painel, com a barra final, no build do Vite. Por exemplo:
+
+```powershell
+npm.cmd --prefix frontend run build -- --base=https://painel.exemplo.com/
+```
+
+Substitua o domínio de exemplo pelo endereço público do projeto. Nesse exemplo, `og:url` aponta para `https://painel.exemplo.com/` e `og:image` para `https://painel.exemplo.com/marcas/piaui-no-ar-og.png`. Se o painel ficar em um subdiretório, inclua-o na URL passada ao build. Os caminhos relativos permitem conferir o cartão em localhost.

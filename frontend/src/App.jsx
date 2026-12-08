@@ -422,16 +422,7 @@ function App() {
 
       <header className="topbar">
         <a className="brand" href="#inicio-painel" aria-label="Piauí no Ar, início">
-          <svg width="38" height="38" viewBox="0 0 44 44"
-            aria-hidden="true" focusable="false" style={{ flexShrink: 0 }}>
-            <path fill="#d2f582" fillRule="evenodd"
-              d="M3 35l4-14 5-10 9-4 10 2 6 9 4 17h-9l-2-10-4-7-6-1-5 5-3 13H3z" />
-            <path d="M17 32h5v-6h5" fill="none" stroke="#f3f8f6"
-              strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-            <circle cx="17" cy="32" r="2" fill="#f3f8f6" />
-            <circle cx="27" cy="26" r="2.5" fill="#f3f8f6" />
-          </svg>
-          <span>Piau&iacute; no Ar</span>
+          <img src={`${import.meta.env.BASE_URL}marcas/logo-piaui-no-ar.svg`} width="532" height="279" alt="" />
         </a>
         <nav aria-label="Navegação do painel">
           <a href="#titulo-incidentes">Incidentes</a>
