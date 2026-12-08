@@ -26,11 +26,11 @@ export const acessos = [
   ['Trânsito', 'Serviços de CNH', 'Renovação, segunda via e processos.', 'https://portal.pi.gov.br/detran/servicos-de-cnh/'],
   ['Trânsito', 'Licenciamento e CRLV', 'Consulte os serviços de veículo do Detran.', 'https://portal.pi.gov.br/detran/'],
   ['Tributos', 'Consulta de IPVA', 'Consulte notificações e emissão de guias.', 'https://www.piauidigital.pi.gov.br/portal/servico/sefaz-ipva'],
-  ['Servidor', 'Portal do Servidor', 'Contracheques e informações funcionais.', 'https://portaldoservidor.pi.gov.br/'],
+  ['Servidor', 'Portal do Servidor', 'Contracheques e informações funcionais.', 'https://pidigital.pi.gov.br/app/app-perfil-servidor'],
   ['Empresas', 'Gov.pi Empresas', 'Serviços estaduais para empresas.', 'https://www.piauidigital.pi.gov.br/'],
   ['Transparência', 'Portal da Transparência', 'Receitas, despesas e dados públicos.', 'https://transparencia.pi.gov.br/'],
   ['Transparência', 'Diário Oficial', 'Edições e atos oficiais do Piauí.', 'https://www.diario.pi.gov.br/'],
-  ['Transparência', 'Acesso à informação', 'Solicite informações pelo Fala.BR.', 'https://falabr.cgu.gov.br/'],
+  ['Transparência', 'Acesso à informação', 'Busca pública de acesso à informação no Informa.BR.', 'https://falabr.cgu.gov.br/'],
 ]
 
 const formatarData = new Intl.DateTimeFormat('pt-BR', {

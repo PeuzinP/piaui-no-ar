@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { mkdir, rename, writeFile } from 'node:fs/promises'
+import { salvarRelatorio } from './relatorios.mjs'
 
 const catalogo = 'https://portal.pi.gov.br/detran/servicos-de-cnh/'
 const hostRenovacao = 'app-portal-detran-renovacao.etipi.pi.gov.br'
@@ -105,10 +105,6 @@ test('verifica a entrada pública da renovação de CNH', async ({ page }) => {
       etapas,
     }
 
-    const pasta = new URL('../../backend/data/', import.meta.url)
-    const temporario = new URL('jornada-publica-detran-cnh.tmp', pasta)
-    await mkdir(pasta, { recursive: true })
-    await writeFile(temporario, JSON.stringify(relatorio, null, 2), 'utf8')
-    await rename(temporario, new URL('jornada-publica-detran-cnh.json', pasta))
+    await salvarRelatorio(relatorio)
   }
 })

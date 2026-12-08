@@ -1,5 +1,7 @@
 import JornadaPublica from './JornadaPublica.jsx'
 import JornadaSimulada from './JornadaSimulada.jsx'
+import ModalServico from './ModalServico.jsx'
+import DetalheIncidente, { Horario } from './DetalheIncidente.jsx'
 import { acessos } from './PortalEditorial.jsx'
 import { useEffect, useState } from 'react'
 import './App.css'
@@ -41,37 +43,53 @@ const statusInfo = {
   offline: { label: 'Indisponível', className: 'unavailable' },
 }
 
-function HistoricoServico({ id, abrirPorPadrao = false }) {
+function HistoricoServico({ id, nome }) {
+  const [gatilho, setGatilho] = useState(null)
+  return (
+    <>
+      <button type="button" className="operational-toggle" aria-haspopup="dialog"
+        onClick={evento => setGatilho(evento.currentTarget)}>Checagens recentes</button>
+      {gatilho && (
+        <ModalServico titulo="Checagens recentes" servico={nome} gatilho={gatilho} aoFechar={() => setGatilho(null)}>
+          <HistoricoChecagens id={id} />
+        </ModalServico>
+      )}
+    </>
+  )
+}
+
+function HistoricoChecagens({ id }) {
   const [checagens, setChecagens] = useState([])
   const [incidente, setIncidente] = useState(null)
   const [estado, setEstado] = useState('carregando')
 
-  async function abrirHistorico(evento) {
-    if (!evento.currentTarget.open) return
-    setEstado('carregando')
-
-    try {
+  useEffect(() => {
+    const controller = new AbortController()
+    async function consultar() {
       const apiOrigin = (import.meta.env.VITE_API_ORIGIN || '').replace(/\/$/, '')
-      const resposta = await fetch(
-        `${apiOrigin}/api/services/${encodeURIComponent(id)}/history`,
-        { cache: 'no-store' },
-      )
-      if (!resposta.ok) throw new Error('Falha ao consultar histórico')
-
-      const dados = await resposta.json()
-      setChecagens(dados.checagens.slice(0, 5))
+      try {
+        const resposta = await fetch(`${apiOrigin}/api/services/${encodeURIComponent(id)}/history`, {
+          cache: 'no-store',
+          signal: controller.signal,
+        })
+        if (!resposta.ok) throw new Error('Falha ao consultar histórico')
+        const dados = await resposta.json()
+        if (controller.signal.aborted) return
+        setChecagens(dados.checagens.slice(0, 5))
         setIncidente(dados.incidentes?.[0] ?? null)
-      setEstado('pronto')
-    } catch {
-      setEstado('erro')
+        setEstado('pronto')
+      } catch {
+        if (!controller.signal.aborted) setEstado('erro')
+      }
     }
-  }
+    consultar()
+    return () => controller.abort()
+  }, [id])
 
   return (
-    <details open={abrirPorPadrao || undefined} onToggle={abrirHistorico}>
-      <summary>Checagens recentes</summary>
+    <>
       {estado === 'pronto' && incidente && (
-        <div className="service-description">
+        <div className="historico-incidente">
           <p>
             <strong>
               {incidente.estado === 'aberto' ? 'Incidente aberto' : 'Incidente recuperado'}
@@ -105,36 +123,86 @@ function HistoricoServico({ id, abrirPorPadrao = false }) {
           )}
         </div>
       )}
-      {estado === 'carregando' && <p>Carregando histórico…</p>}
-      {estado === 'erro' && <p>Não foi possível carregar o histórico. Feche e abra para tentar novamente.</p>}
+      {estado === 'carregando' && <p className="message loading" role="status">Carregando histórico…</p>}
+      {estado === 'erro' && (
+        <p className="message error" role="status">Não foi possível carregar o histórico. Feche e abra para tentar novamente.</p>
+      )}
       {estado === 'pronto' && (
         checagens.length === 0 ? (
-          <p>Nenhuma checagem nas últimas 24 horas.</p>
+          <p className="message empty" role="status">Nenhuma checagem nas últimas 24 horas.</p>
         ) : (
-          <ul>
-            {checagens.map((checagem) => (
-              <li key={checagem.checkedAt}>
-                <time dateTime={checagem.checkedAt}>
-                  {new Date(checagem.checkedAt).toLocaleString('pt-BR', {
-                    timeZone: 'America/Fortaleza',
-                  })}
-                </time>
-                {checagem.status === 'online' ? ' · Disponível' : ' · Indisponível'}
-                {checagem.httpStatus != null
-                  ? ` · HTTP ${checagem.httpStatus}`
-                  : ` · ${mensagensChecagem[checagem.erroChecagem] ?? 'Sem resposta HTTP'}`}
-                {checagem.responseTimeMs != null && ` · ${checagem.responseTimeMs} ms`}
-              </li>
-            ))}
-          </ul>
+          <table className="historico-tabela" role="table" aria-label="Últimas checagens de página">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">Horário</th>
+                <th scope="col" role="columnheader">Resultado</th>
+                <th scope="col" role="columnheader">HTTP</th>
+                <th scope="col" role="columnheader">Latência</th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              {checagens.map(checagem => (
+                <tr key={checagem.checkedAt} role="row">
+                  <td role="cell"><span aria-hidden="true">Horário</span><Horario valor={checagem.checkedAt} /></td>
+                  <td role="cell">
+                    <span aria-hidden="true">Resultado</span>
+                    <div>
+                      <strong>{statusInfo[checagem.status]?.label ?? 'Sem informação'}</strong>
+                      {checagem.erroChecagem && <p>{mensagensChecagem[checagem.erroChecagem] ?? checagem.erroChecagem}</p>}
+                    </div>
+                  </td>
+                  <td role="cell"><span aria-hidden="true">HTTP</span>
+                    {checagem.httpStatus != null ? `HTTP ${checagem.httpStatus}` : 'Sem resposta'}
+                  </td>
+                  <td role="cell"><span aria-hidden="true">Latência</span>
+                    {checagem.responseTimeMs != null ? `${checagem.responseTimeMs} ms` : 'Sem registro'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )
       )}
-    </details>
+    </>
   )
 }
 
-function FilaDeIncidentes() {
+function CartaoIncidente({ incidente, aberto, aoAlternar }) {
+  const id = `detalhe-${incidente.chave ?? incidente.id}`
+  const evidencia = mensagensChecagem[incidente.ultimoErro] ??
+    (incidente.ultimoHttp != null ? `HTTP ${incidente.ultimoHttp}` : 'Sem resposta HTTP')
+  const atual = incidente.atual !== false
+  const estado = incidente.simulado ? 'Simulação local' : !atual ? 'Leitura anterior'
+    : incidente.confirmadoEm ? 'Falha confirmada' : 'Em observação'
+  const tipo = incidente.simulado ? 'simulacao' : !atual ? 'anterior'
+    : incidente.confirmadoEm ? 'falha' : 'observacao'
+  return (
+    <li className="incident-card" data-tipo={tipo}>
+      <div className="incident-queue-row">
+        <div>
+          <p className="incident-tags">
+            <span className="incident-badge">{estado}</span>
+            <span>{incidente.canal === 'jornada' ? 'Jornada pública' : 'Página'}</span>
+          </p>
+          <strong className="incident-name">{incidente.nome}</strong>
+          <p>{incidente.execucao?.primeiraEtapaComFalha ?? evidencia}</p>
+          <p className="incident-time">Última falha · <Horario valor={incidente.ultimaFalhaEm} /></p>
+        </div>
+        <button type="button" className="operational-toggle"
+          aria-expanded={aberto} aria-controls={aberto ? id : undefined}
+          aria-label={`${aberto ? 'Fechar detalhes de' : 'Ver detalhes de'} ${incidente.nome}`}
+          onClick={aoAlternar}>
+          {aberto ? 'Fechar detalhes' : 'Ver detalhes'}
+        </button>
+      </div>
+      {aberto && <DetalheIncidente incidente={incidente} id={id} />}
+    </li>
+  )
+}
+
+function FilaDeIncidentes({ modoDemo }) {
   const [incidentes, setIncidentes] = useState(null)
+  const [avisos, setAvisos] = useState([])
   const [erro, setErro] = useState(false)
   const [selecionado, setSelecionado] = useState(null)
 
@@ -148,17 +216,20 @@ function FilaDeIncidentes() {
       consultando = true
 
       try {
-        const resposta = await fetch(`${origem}/api/incidentes/abertos`, {
+        const endpoint = modoDemo ? '/api/ouvidoria/demo' : '/api/incidentes/abertos'
+        const resposta = await fetch(`${origem}${endpoint}`, {
           signal: controller.signal,
         })
         if (!resposta.ok) throw new Error()
 
-        const { incidentes: atuais } = await resposta.json()
+        const dados = await resposta.json()
+        const atuais = modoDemo ? [dados] : dados.incidentes
         if (controller.signal.aborted) return
 
         setIncidentes(atuais)
+        setAvisos(dados.avisos ?? [])
         setErro(false)
-        setSelecionado(id => atuais.some(incidente => incidente.id === id) ? id : null)
+        setSelecionado(chave => atuais.some(item => (item.chave ?? item.id) === chave) ? chave : null)
       } catch {
         if (!controller.signal.aborted) setErro(true)
       } finally {
@@ -167,61 +238,42 @@ function FilaDeIncidentes() {
     }
 
     carregar()
-    const intervalo = setInterval(carregar, 60_000)
+    const intervalo = modoDemo ? null : setInterval(carregar, 60_000)
 
     return () => {
       clearInterval(intervalo)
       controller.abort()
     }
-  }, [])
+  }, [modoDemo])
 
   return (
     <section className="incident-queue" aria-labelledby="titulo-incidentes">
-      <h2 id="titulo-incidentes">Incidentes abertos</h2>
+      <div className="section-heading">
+        <h2 id="titulo-incidentes" tabIndex={-1}>{modoDemo ? 'Demonstração de ouvidoria' : 'Incidentes abertos'}</h2>
+        {incidentes && <span className="service-count">{incidentes.length} {incidentes.length === 1 ? 'ocorrência' : 'ocorrências'}</span>}
+      </div>
 
       {erro && (
-        <p role="status">
+        <p className="message error" role="status">
           {incidentes
             ? 'Não foi possível atualizar a fila. Exibindo a última leitura.'
             : 'Não foi possível carregar a fila de incidentes.'}
         </p>
       )}
-      {!erro && incidentes === null && <p>Carregando incidentes…</p>}
+      {avisos.map(aviso => <p className="message error" role="status" key={aviso}>{aviso}</p>)}
+      {!erro && incidentes === null && <p className="message loading" role="status">Carregando incidentes…</p>}
       {!erro && incidentes?.length === 0 && (
-        <p>Nenhum incidente aberto no histórico recente.</p>
+        <p className="message empty">Nenhum incidente aberto no histórico recente.</p>
       )}
 
       {incidentes?.length > 0 && (
         <ul className="incident-queue-list">
           {incidentes.map(incidente => {
-            const aberto = selecionado === incidente.id
-            const evidencia = mensagensChecagem[incidente.ultimoErro] ??
-              (incidente.ultimoHttp != null ? `HTTP ${incidente.ultimoHttp}` : 'Sem resposta HTTP')
-
+            const chave = incidente.chave ?? incidente.id
+            const aberto = selecionado === chave
             return (
-              <li key={incidente.id}>
-                <div className="incident-queue-row">
-                  <div>
-                    <strong>{incidente.nome}</strong>
-                    <p>
-                      {evidencia} · {incidente.falhasConsecutivas}{' '}
-                      {incidente.falhasConsecutivas === 1 ? 'falha consecutiva' : 'falhas consecutivas'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    className="operational-toggle"
-                    aria-expanded={aberto}
-                    aria-label={aberto
-                      ? `Fechar histórico de ${incidente.nome}`
-                      : `Ver histórico de ${incidente.nome}`}
-                    onClick={() => setSelecionado(aberto ? null : incidente.id)}
-                  >
-                    {aberto ? 'Fechar histórico' : 'Ver histórico'}
-                  </button>
-                </div>
-                {aberto && <HistoricoServico id={incidente.id} abrirPorPadrao />}
-              </li>
+              <CartaoIncidente key={chave} incidente={incidente} aberto={aberto}
+                aoAlternar={() => setSelecionado(aberto ? null : chave)} />
             )
           })}
         </ul>
@@ -231,6 +283,7 @@ function FilaDeIncidentes() {
 }
 
 function App() {
+  const modoDemo = new URLSearchParams(window.location.search).get('demo')
   const [services, setServices] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -240,27 +293,6 @@ function App() {
   const [erroDiagnostico, setErroDiagnostico] = useState('')
   const [githubActions, setGithubActions] = useState(null)
   const [erroGithub, setErroGithub] = useState('')
-
-  useEffect(() => {
-    async function loadServices() {
-      try {
-        const response = await fetch('/api/services')
-
-        if (!response.ok) {
-          throw new Error('A API respondeu com um erro.')
-        }
-
-        const data = await response.json()
-        setServices(montarCatalogo(data))
-      } catch {
-        setError('Não foi possível carregar os serviços. Confira se o back-end está ativo.')
-      } finally {
-        setLoading(false)
-      }
-    }
-
-    loadServices()
-  }, [])
 
   useEffect(() => {
     async function carregarDiagnostico() {
@@ -290,8 +322,11 @@ function App() {
     carregarGithubActions()
   }, [])
 
+  const [agoraMonitor, setAgoraMonitor] = useState(Date.now)
+  const [somenteProblemas, setSomenteProblemas] = useState(false)
+  const [avisoCatalogo, setAvisoCatalogo] = useState(false)
   const resultadoGithubAntigo = githubActions?.inicio
-    ? Date.now() - new Date(githubActions.inicio).getTime() > 48 * 60 * 60 * 1000
+    ? agoraMonitor - new Date(githubActions.inicio).getTime() > 48 * 60 * 60 * 1000
     : false
 
   const categorias = [...new Set(services.map((service) => service.category).filter(Boolean))]
@@ -302,13 +337,10 @@ function App() {
     .toLowerCase()
     .trim()
 
-  const [agoraMonitor, setAgoraMonitor] = useState(Date.now)
-  const [somenteProblemas, setSomenteProblemas] = useState(false)
-
   function classificarAtencao(service) {
     const horario = Date.parse(service.checkedAt)
     if (!Number.isFinite(horario)) return null
-    if (agoraMonitor - horario > 30 * 60_000) return 'desatualizada'
+    if (agoraMonitor - horario >= 30 * 60_000) return 'desatualizada'
 
     if (service.erroChecagem || service.httpStatus >= 400 ||
         ['offline', 'unavailable'].includes(service.status)) {
@@ -335,8 +367,9 @@ function App() {
 
 
   useEffect(() => {
-    let ativo = true
+    const controller = new AbortController()
     let consultando = false
+    let leuCatalogo = false
 
     async function atualizarCatalogo() {
       if (consultando) return
@@ -345,24 +378,31 @@ function App() {
 
       try {
         const apiOrigin = (import.meta.env.VITE_API_ORIGIN || '').replace(/\/$/, '')
-        const resposta = await fetch(`${apiOrigin}/api/services`, { cache: 'no-store' })
-        if (!resposta.ok) return
+        const resposta = await fetch(`${apiOrigin}/api/services`, { cache: 'no-store', signal: controller.signal })
+        if (!resposta.ok) throw new Error()
 
         const dados = await resposta.json()
-        if (ativo) {
+        if (!controller.signal.aborted) {
           setServices(montarCatalogo(dados))
           setError('')
+          setAvisoCatalogo(false)
+          leuCatalogo = true
         }
       } catch {
-        // Mantém a última leitura do catálogo se a API falhar.
+        if (!controller.signal.aborted) {
+          if (leuCatalogo) setAvisoCatalogo(true)
+          else setError('Não foi possível carregar os serviços. Confira se o back-end está ativo.')
+        }
       } finally {
+        if (!controller.signal.aborted) setLoading(false)
         consultando = false
       }
     }
 
+    atualizarCatalogo()
     const intervalo = setInterval(atualizarCatalogo, 60_000)
     return () => {
-      ativo = false
+      controller.abort()
       clearInterval(intervalo)
     }
   }, [])
@@ -378,18 +418,18 @@ function App() {
 
   return (
     <main className="page" id="inicio-painel">
-      <a className="atalho" href="#catalogo">Pular para o catálogo</a>
+      <a className="atalho" href="#titulo-incidentes">Pular para os incidentes</a>
 
       <header className="topbar">
         <a className="brand" href="#inicio-painel" aria-label="Piauí no Ar, início">
           <svg width="38" height="38" viewBox="0 0 44 44"
             aria-hidden="true" focusable="false" style={{ flexShrink: 0 }}>
-            <path fill="#eac18b" fillRule="evenodd"
+            <path fill="#d2f582" fillRule="evenodd"
               d="M3 35l4-14 5-10 9-4 10 2 6 9 4 17h-9l-2-10-4-7-6-1-5 5-3 13H3z" />
-            <path d="M17 32h5v-6h5" fill="none" stroke="#d2f582"
+            <path d="M17 32h5v-6h5" fill="none" stroke="#f3f8f6"
               strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-            <circle cx="17" cy="32" r="2" fill="#d2f582" />
-            <circle cx="27" cy="26" r="2.5" fill="#d2f582" />
+            <circle cx="17" cy="32" r="2" fill="#f3f8f6" />
+            <circle cx="27" cy="26" r="2.5" fill="#f3f8f6" />
           </svg>
           <span>Piau&iacute; no Ar</span>
         </a>
@@ -400,12 +440,14 @@ function App() {
             Diagnóstico
           </a>
         </nav>
+        <p className="rail-caption">Observatório independente<br />Piauí, Brasil</p>
       </header>
 
+      <div className="conteudo-painel">
       <div className="hero">
         <div>
-          <h1>Painel de operações</h1>
-          <p>Disponibilidade das páginas e resultados das jornadas públicas do Piauí.</p>
+          <p>Serviços públicos digitais do Piauí</p>
+          <h1>O que precisa de atenção agora?</h1>
         </div>
         {ultimoHorario > 0 && (
           <div className="ultima-leitura">
@@ -418,6 +460,8 @@ function App() {
       </div>
 
       <div className="visao-geral">
+      <FilaDeIncidentes modoDemo={modoDemo === 'ouvidoria'} />
+
       <section className="operational-strip" aria-labelledby="titulo-atencao">
         <div>
           <h2 id="titulo-atencao">Atenção operacional</h2>
@@ -444,7 +488,6 @@ function App() {
         </button>
       </section>
 
-      <FilaDeIncidentes />
       </div>
 
       <section className="services" id="catalogo" aria-labelledby="titulo-catalogo">
@@ -461,8 +504,9 @@ function App() {
           </span>
         </div>
 
-        {loading && <p className="message">Carregando os serviços…</p>}
+        {loading && <p className="message loading" role="status">Carregando os serviços…</p>}
         {error && <p className="message error">{error}</p>}
+        {avisoCatalogo && <p className="message error" role="status">Catálogo sem atualização. Exibindo a última leitura.</p>}
 
         {!loading && !error && (
           <>
@@ -503,7 +547,7 @@ function App() {
             )}
 
             {servicosFiltrados.length === 0 && (
-              <p className="message">Nenhum serviço encontrado para essa busca.</p>
+              <p className="message empty">Nenhum serviço encontrado para essa busca.</p>
             )}
           </>
         )}
@@ -523,58 +567,48 @@ function App() {
                 <article className="service-card" key={service.id}>
                   <div className="service-card-top">
                     <span className="service-category">{service.category || 'Serviço público digital'}</span>
-                    <span className={`status ${status.className}`}>
-                      <span className="status-dot" />
-                      {'Página: '}
-                      {service.somenteCatalogo
-                        ? 'Sem monitoramento'
-                        : !desatualizada && service.erroChecagem
-                          ? mensagensChecagem[service.erroChecagem] ?? 'Sem resposta HTTP'
-                          : status.label}
-                    </span>
+                    <a className="service-link" href={service.url} target="_blank" rel="noreferrer">
+                      Acessar página oficial <span aria-hidden="true">↗</span>
+                    </a>
                   </div>
 
                   <h3>{service.name}</h3>
                   {service.description && <p>{service.description}</p>}
-                  {['detran-cnh', 'diario-oficial'].includes(service.id) ? (
-                    <JornadaPublica servicoId={service.id} agoraMonitor={agoraMonitor} />
-                  ) : (
-                    <p className="service-description">
-                      <strong>Jornada pública:</strong> Ainda não verificada
-                    </p>
-                  )}
-                  {new URLSearchParams(window.location.search).get('demo') === 'jornada' && (
-                    <JornadaSimulada servicoId={service.id} />
-                  )}
-                  <p className="service-description">
-                    {service.checkedAt ? (
-                      <>
-                        Última checagem:{' '}
-                        <time dateTime={service.checkedAt}>
-                          {new Date(service.checkedAt).toLocaleString('pt-BR', {
-                            timeZone: 'America/Fortaleza',
-                          })}
-                        </time>
-                        {service.httpStatus != null
-                          ? ` · HTTP ${service.httpStatus}`
-                          : ' · Sem resposta HTTP'}
-                        {service.responseTimeMs != null && ` · ${service.responseTimeMs} ms`}
-                      </>
+                  <div className="service-states">
+                    <div className="service-reading">
+                      <div className={`page-reading ${status.className}`} data-antiga={desatualizada || undefined}>
+                        <strong>
+                          {'Página: '}
+                          {service.somenteCatalogo
+                            ? 'Sem monitoramento'
+                            : !desatualizada && service.erroChecagem
+                              ? mensagensChecagem[service.erroChecagem] ?? 'Sem resposta HTTP'
+                              : status.label}
+                        </strong>
+                        {service.checkedAt ? (
+                          <p>
+                            Última checagem: <Horario valor={service.checkedAt} />
+                            {service.httpStatus != null ? ` · HTTP ${service.httpStatus}` : ' · Sem resposta HTTP'}
+                            {service.responseTimeMs != null && ` · ${service.responseTimeMs} ms`}
+                          </p>
+                        ) : <p>Sem leitura de disponibilidade.</p>}
+                        {desatualizada && <p>Último resultado: {statusInfo[service.status]?.label ?? 'Sem informação'}.</p>}
+                        {service.falhaAtualizacao && <p>Atualização falhou · {mensagensChecagem[service.falhaAtualizacao.codigo] ?? 'Sem resposta HTTP'}</p>}
+                      </div>
+                      {!service.somenteCatalogo && <HistoricoServico id={service.id} nome={service.name} />}
+                    </div>
+                    {service.jornadaPublica ? (
+                      <JornadaPublica servicoId={service.id} nome={service.name} agoraMonitor={agoraMonitor}
+                        rotuloSucesso={service.jornadaPublica} />
                     ) : (
-                      'A disponibilidade deste serviço ainda não foi monitorada.'
+                      <div className="jornada" data-estado="ausente">
+                        <p><strong>Jornada pública:</strong> Ainda não verificada</p>
+                      </div>
                     )}
-                  </p>
-
-                  {!service.somenteCatalogo && <HistoricoServico id={service.id} />}
-
-                  <a
-                    className="service-link"
-                    href={service.url}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Acessar página oficial <span aria-hidden="true">↗</span>
-                  </a>
+                  </div>
+                  {modoDemo === 'jornada' && (
+                    <div className="simulacao"><JornadaSimulada servicoId={service.id} nome={service.name} /></div>
+                  )}
                 </article>
               )
             })}
@@ -667,6 +701,7 @@ function App() {
         Os estados exibidos dependem de verificações técnicas e podem não refletir
         a experiência de todos os cidadãos.
       </footer>
+      </div>
     </main>
   )
 }

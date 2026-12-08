@@ -43,27 +43,28 @@ test('Gov.pi falha e volta a responder', async ({ page }) => {
   const cartao = page.getByRole('article').filter({
     has: page.getByRole('heading', { name: 'Portal de Serviços Gov.pi' }),
   })
+  const modal = page.getByRole('dialog', { name: 'Checagens recentes Portal de Serviços Gov.pi' })
 
   await test.step('Mostrar a falha com HTTP 503', async () => {
     await expect(cartao.getByText('Página: Indisponível', { exact: true })).toBeVisible()
-    await cartao.getByText('Checagens recentes', { exact: true }).click()
-    await expect(cartao.getByRole('listitem')).toContainText('HTTP 503')
+    await cartao.getByRole('button', { name: 'Checagens recentes' }).click()
+    await expect(modal.getByRole('cell', { name: 'HTTP 503' })).toBeVisible()
   })
 
   recuperado = true
   await test.step('Aguardar a atualização automática sem recarregar', async () => {
-    await cartao.getByText('Checagens recentes', { exact: true }).click()
+    await modal.getByRole('button', { name: 'Fechar' }).click()
     await page.clock.runFor(60_000)
     await expect(cartao.getByText('Página: Disponível', { exact: true })).toBeVisible()
   })
 
   await test.step('Mostrar a recuperação e preservar a falha no histórico', async () => {
     await expect(cartao.getByText('Página: Disponível', { exact: true })).toBeVisible()
-    await cartao.getByText('Checagens recentes', { exact: true }).click()
+    await cartao.getByRole('button', { name: 'Checagens recentes' }).click()
 
-    const registros = cartao.getByRole('listitem')
+    const registros = modal.locator('tbody').getByRole('row')
     await expect(registros).toHaveCount(2)
-    await expect(registros.nth(0)).toContainText('Disponível · HTTP 200')
-    await expect(registros.nth(1)).toContainText('Indisponível · HTTP 503')
+    await expect(registros.nth(0)).toHaveText(/Disponível.*HTTP 200/)
+    await expect(registros.nth(1)).toHaveText(/Indisponível.*HTTP 503/)
   })
 })

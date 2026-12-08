@@ -55,34 +55,35 @@ test('encerra o incidente após recuperação sem recarregar o painel', async ({
   const cartao = page.getByRole('article').filter({
     has: page.getByRole('heading', { name: 'Portal do Servidor', exact: true }),
   })
-  const detalhes = cartao.getByText('Checagens recentes', { exact: true })
+  const detalhes = cartao.getByRole('button', { name: 'Checagens recentes' })
+  const modal = page.getByRole('dialog', { name: 'Checagens recentes Portal do Servidor' })
 
   await test.step('Mostra um incidente aberto com quatro falhas', async () => {
     await expect(cartao.getByText('Página: Certificado TLS expirado', { exact: true })).toBeVisible()
     await detalhes.click()
-    await expect(cartao.getByText('Incidente aberto', { exact: true })).toBeVisible()
-    await expect(cartao.getByText(/4 falhas consecutivas/)).toBeVisible()
-    await expect(cartao.getByText(/Recuperação observada:/)).toHaveCount(0)
+    await expect(modal.getByText('Incidente aberto', { exact: true })).toBeVisible()
+    await expect(modal.getByText(/4 falhas consecutivas/)).toBeVisible()
+    await expect(modal.getByText(/Recuperação observada:/)).toHaveCount(0)
   })
 
   await test.step('Mostra a recuperação sem recarregar a página', async () => {
-    await detalhes.click()
+    await modal.getByRole('button', { name: 'Fechar' }).click()
     recuperado = true
     await page.clock.runFor(60_000)
 
     await expect(cartao.getByText('Página: Disponível', { exact: true })).toBeVisible()
     await detalhes.click()
 
-    await expect(cartao.getByText('Incidente recuperado', { exact: true })).toBeVisible()
-    await expect(cartao.getByText(/4 falhas consecutivas/)).toBeVisible()
-    await expect(cartao.getByText(/Recuperação observada:/)).toContainText('12:10:00')
-    const horarioRecuperacao = cartao
+    await expect(modal.getByText('Incidente recuperado', { exact: true })).toBeVisible()
+    await expect(modal.getByText(/4 falhas consecutivas/)).toBeVisible()
+    await expect(modal.getByText(/Recuperação observada:/)).toContainText('12:10:00')
+    const horarioRecuperacao = modal
       .getByRole('paragraph')
       .filter({ hasText: 'Recuperação observada:' })
       .locator('time')
 
     await expect(horarioRecuperacao).toBeVisible()
     await expect(horarioRecuperacao).toHaveAttribute('datetime', recuperacao.checkedAt)
-    await expect(cartao.getByText('Incidente aberto', { exact: true })).toHaveCount(0)
+    await expect(modal.getByText('Incidente aberto', { exact: true })).toHaveCount(0)
   })
 })

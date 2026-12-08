@@ -4,7 +4,8 @@ export function agruparIncidentes(checagens) {
   )
   const incidentes = []
   let aberto = null
-  let sucessoAnterior = false
+  let sucessoAnterior = null
+  let assinaturaAnterior
 
   for (const checagem of ordenadas) {
     const falhou = ['offline', 'unavailable'].includes(checagem.status)
@@ -19,6 +20,7 @@ export function agruparIncidentes(checagens) {
           ultimaFalhaEm: checagem.checkedAt,
           falhasConsecutivas: 0,
           recuperadoEm: null,
+          ultimoSucessoEm: sucessoAnterior,
         }
         incidentes.push(aberto)
       }
@@ -27,13 +29,22 @@ export function agruparIncidentes(checagens) {
       aberto.ultimaFalhaEm = checagem.checkedAt
       aberto.ultimoErro = checagem.erroChecagem ?? null
       aberto.ultimoHttp = checagem.httpStatus ?? null
+      const assinatura = checagem.httpStatus >= 500 ? `HTTP ${checagem.httpStatus}`
+        : checagem.erroChecagem === 'CERT_HAS_EXPIRED' ? checagem.erroChecagem : null
+      if (assinatura && assinaturaAnterior === assinatura && aberto.ultimaObservacaoEm !== checagem.checkedAt) {
+        aberto.confirmadoEm ??= checagem.checkedAt
+        aberto.evidenciaConfirmada ??= { http: checagem.httpStatus, codigoErro: checagem.erroChecagem }
+      }
+      aberto.ultimaObservacaoEm = checagem.checkedAt
+      assinaturaAnterior = assinatura
     } else if (passou) {
       if (aberto) {
         aberto.estado = 'recuperado'
         aberto.recuperadoEm = checagem.checkedAt
         aberto = null
       }
-      sucessoAnterior = true
+      sucessoAnterior = checagem.checkedAt
+      assinaturaAnterior = null
     }
   }
 

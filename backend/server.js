@@ -1,8 +1,11 @@
 import { agruparIncidentes } from './incidentes.mjs';
+import { agruparIncidentesJornada, incidenteSimulado, jornadas, lerExecucoes, lerResultado, pastaDados } from './jornadas.mjs';
+import { estadoRascunho, gerarRascunho } from './ouvidoria.mjs';
 import express from 'express';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const servidorLegado = 'https://portaldoservidor.pi.gov.br/';
 
 const services = [
   {
@@ -50,7 +53,7 @@ const services = [
     category: 'Servidor',
     name: 'Portal do Servidor',
     description: 'Contracheques e informações funcionais.',
-    url: 'https://portaldoservidor.pi.gov.br/',
+    url: 'https://pidigital.pi.gov.br/app/app-perfil-servidor',
     status: 'not_checked'
   },
   {
@@ -81,7 +84,7 @@ const services = [
     id: 'fala-br',
     category: 'Transparência',
     name: 'Acesso à informação',
-    description: 'Solicite informações pelo Fala.BR.',
+    description: 'Acompanhe a entrada da busca pública de acesso à informação no Informa.BR.',
     url: 'https://falabr.cgu.gov.br/',
     status: 'not_checked'
   }
@@ -98,12 +101,14 @@ app.get('/health', (_req, res) => {
 const { mkdir, readFile: lerChecagens, rename, writeFile } =
   await import('node:fs/promises');
 
-const pastaChecagens = new URL('./data/', import.meta.url);
+const pastaChecagens = pastaDados;
 const arquivoChecagens = new URL('ultimas-checagens.json', pastaChecagens);
 const arquivoTemporario = new URL('ultimas-checagens.tmp', pastaChecagens);
 const ultimasChecagens = new Map();
+const falhasDeAtualizacao = new Map();
 let filaDeGravacao = Promise.resolve();
 let historicoChecagens = [];
+let registrosSalvos = [];
 const janelaHistoricoMs = 24 * 60 * 60 * 1000;
 
 function filtrarHistorico(registros) {
@@ -118,11 +123,15 @@ function atualizarChecagens(resultados) {
 }
 
 try {
-  const registros = JSON.parse(await lerChecagens(arquivoChecagens, 'utf8'));
+  let registros = JSON.parse(await lerChecagens(arquivoChecagens, 'utf8'));
   if (!Array.isArray(registros)) {
     throw new Error('Formato inválido no arquivo de checagens.');
   }
+  registros = registros.map(item => item.id === 'portal-servidor' && !item.urlChecada
+    ? { ...item, id: 'portal-servidor-legado', urlChecada: servidorLegado }
+    : item);
   atualizarChecagens(registros);
+  registrosSalvos = registros;
   historicoChecagens = filtrarHistorico(registros);
 } catch (erro) {
   if (erro.code !== 'ENOENT') {
@@ -133,7 +142,8 @@ try {
 function salvarChecagens(resultados) {
   const gravacao = filaDeGravacao.then(async () => {
     await mkdir(pastaChecagens, { recursive: true });
-    const historico = filtrarHistorico([...historicoChecagens, ...resultados]);
+    const todos = [...registrosSalvos, ...resultados];
+    const historico = filtrarHistorico(todos);
     const ultimas = new Map(ultimasChecagens);
 
     for (const { id, ...resultado } of resultados) {
@@ -146,10 +156,24 @@ function salvarChecagens(resultados) {
       .filter(([id]) => !idsComHistorico.has(id))
       .map(([id, resultado]) => ({ id, ...resultado }));
 
-    const registros = [...ultimasAntigas, ...historico];
+    // Guarda a abertura e a confirmação de incidentes ativos acima da janela exibida ao leitor.
+    const preservadas = [];
+    const recentes = new Set(historico);
+    const antigas = new Set(ultimasAntigas.map(({ id, checkedAt }) => `${id} ${checkedAt}`));
+    for (const { id } of services) {
+      const checagens = todos.filter(checagem => checagem.id === id);
+      const aberto = agruparIncidentes(checagens).find(item => item.estado === 'aberto');
+      if (!aberto) continue;
+      preservadas.push(...checagens.filter(item => !recentes.has(item) &&
+        !antigas.has(`${id} ${item.checkedAt}`) &&
+        (item.checkedAt >= aberto.detectadoEm || item.checkedAt === aberto.ultimoSucessoEm)));
+    }
+
+    const registros = [...preservadas, ...ultimasAntigas, ...historico];
     await writeFile(arquivoTemporario, JSON.stringify(registros, null, 2), 'utf8');
     await rename(arquivoTemporario, arquivoChecagens);
     historicoChecagens = historico;
+    registrosSalvos = registros;
     atualizarChecagens(resultados);
   });
 
@@ -178,6 +202,7 @@ async function checarServico(servico) {
   }
 
   return {
+    urlChecada: servico.url,
     status,
     httpStatus,
     erroChecagem,
@@ -190,6 +215,8 @@ app.get('/api/services', (_req, res) => {
   res.json(services.map((servico) => ({
     ...servico,
     ...ultimasChecagens.get(servico.id),
+    falhaAtualizacao: falhasDeAtualizacao.get(servico.id) ?? null,
+    jornadaPublica: jornadas[servico.id]?.sucesso ?? null,
   })));
 });
 
@@ -201,7 +228,20 @@ function executarChecagens() {
       id: servico.id,
       ...await checarServico(servico),
     })));
-    await salvarChecagens(resultados);
+    // Sem resposta HTTP, a tentativa não substitui a última leitura confirmada.
+    const leituras = resultados.filter(item => item.httpStatus != null);
+    for (const tentativa of resultados) {
+      if (tentativa.httpStatus == null) {
+        falhasDeAtualizacao.set(tentativa.id, {
+          tentadoEm: tentativa.checkedAt,
+          codigo: tentativa.erroChecagem,
+        });
+      }
+    }
+    if (leituras.length) {
+      await salvarChecagens(leituras);
+      for (const leitura of leituras) falhasDeAtualizacao.delete(leitura.id);
+    }
     return resultados;
   })().finally(() => {
     checagemEmAndamento = undefined;
@@ -210,25 +250,67 @@ function executarChecagens() {
   return checagemEmAndamento;
 }
 
-app.get('/api/incidentes/abertos', (_req, res) => {
+async function exporIncidente(incidente) {
+  const rascunho = gerarRascunho(incidente);
+  return {
+    ...incidente,
+    ouvidoria: rascunho ? { ...rascunho, ...await estadoRascunho(rascunho) } : null,
+  };
+}
+
+app.get('/api/incidentes/abertos', async (_req, res) => {
   if (process.env.FRONTEND_ORIGIN) {
     res.set('Access-Control-Allow-Origin', process.env.FRONTEND_ORIGIN);
   }
 
-  const recentes = filtrarHistorico(historicoChecagens);
   const incidentes = [];
 
   for (const servico of services) {
-    const checagens = recentes.filter(checagem => checagem.id === servico.id);
+    const checagens = registrosSalvos.filter(checagem => checagem.id === servico.id);
     const aberto = agruparIncidentes(checagens).find(incidente => incidente.estado === 'aberto');
 
     if (aberto) {
-      incidentes.push({ id: servico.id, nome: servico.name, ...aberto });
+      incidentes.push({
+        id: servico.id, nome: servico.name, url: servico.url, canal: 'pagina',
+        chave: `pagina-${servico.id}-${aberto.detectadoEm}`, ...aberto,
+      });
     }
   }
 
-  incidentes.sort((a, b) => Date.parse(b.ultimaFalhaEm) - Date.parse(a.ultimaFalhaEm));
-  res.set('Cache-Control', 'no-store').json({ incidentes });
+  const avisos = [];
+  await Promise.all(Object.keys(jornadas).map(async id => {
+    try {
+      const execucoes = await lerExecucoes(id);
+      const aberto = agruparIncidentesJornada(id, execucoes).find(item => item.estado === 'aberto');
+      if (aberto) {
+        const ultimaLeitura = execucoes.reduce((ultima, execucao) =>
+          Date.parse(execucao.executadoEm) > Date.parse(ultima.executadoEm) ? execucao : ultima);
+        const atual = Date.now() - Date.parse(aberto.ultimaFalhaEm) < 90 * 60_000
+          && ultimaLeitura.executadoEm === aberto.ultimaFalhaEm;
+        incidentes.push({ ...aberto, atual });
+      }
+    } catch (erro) {
+      console.error(`Falha ao ler histórico de ${id}:`, erro.message);
+      avisos.push(`Histórico de ${jornadas[id].nome} indisponível.`);
+    }
+  }));
+
+  for (const incidente of incidentes) {
+    incidente.atual ??= Date.now() - Date.parse(incidente.ultimaFalhaEm) < 30 * 60_000;
+  }
+  incidentes.sort((a, b) =>
+    Number(Boolean(b.confirmadoEm && b.atual)) - Number(Boolean(a.confirmadoEm && a.atual)) ||
+    Date.parse(b.ultimaFalhaEm) - Date.parse(a.ultimaFalhaEm));
+  res.set('Cache-Control', 'no-store').json({ incidentes: await Promise.all(incidentes.map(exporIncidente)), avisos });
+});
+
+app.get('/api/ouvidoria/demo', (_req, res) => {
+  if (process.env.FRONTEND_ORIGIN) {
+    res.set('Access-Control-Allow-Origin', process.env.FRONTEND_ORIGIN);
+  }
+  const incidente = incidenteSimulado();
+  const ouvidoria = { ...gerarRascunho(incidente), estado: 'rascunho_disponivel' };
+  res.set('Cache-Control', 'no-store').json({ ...incidente, ouvidoria });
 });
 
 app.get('/api/services/:id/history', (req, res) => {
@@ -317,7 +399,7 @@ app.get('/api/diagnostics', async (_req, res) => {
   }
 });
 const fsGithub = await import('node:fs/promises');
-const pastaGithub = new URL('./data/', import.meta.url);
+const pastaGithub = pastaDados;
 const arquivoUltimoGithub = new URL('github-actions-ultimo.json', pastaGithub);
 const temporarioGithub = new URL('github-actions-ultimo.tmp', pastaGithub);
 
@@ -365,6 +447,9 @@ let consultaGithub = null;
 let falhaGithubAte = 0;
 
 app.get('/api/github-actions', async (_req, res) => {
+  if (process.env.GITHUB_ACTIONS_OFFLINE === '1') {
+    return res.json({ disponivel: false, motivo: 'Consulta ao GitHub Actions desativada neste ambiente.' });
+  }
   if (cacheGithub && Date.now() < cacheGithubAte) {
     return res.json(cacheGithub);
   }
@@ -452,14 +537,8 @@ app.get('/api/github-actions', async (_req, res) => {
   }
 });
 
-const arquivosJornadasPublicas = new Map([
-  ['detran-cnh', 'jornada-publica-detran-cnh.json'],
-  ['diario-oficial', 'jornada-publica-diario-oficial.json'],
-]);
-
 app.get('/api/jornadas-publicas/:id', async (req, res) => {
-  const nomeArquivo = arquivosJornadasPublicas.get(req.params.id);
-  if (!nomeArquivo) {
+  if (!Object.hasOwn(jornadas, req.params.id)) {
     return res.status(404).json({ motivo: 'Jornada pública não cadastrada.' });
   }
   if (process.env.FRONTEND_ORIGIN) {
@@ -467,22 +546,21 @@ app.get('/api/jornadas-publicas/:id', async (req, res) => {
   }
 
   try {
-    const arquivo = new URL(`./data/${nomeArquivo}`, import.meta.url);
-    const relatorio = JSON.parse(await lerChecagens(arquivo, 'utf8'));
+    const relatorio = await lerResultado(req.params.id);
     res.set('Cache-Control', 'no-store').json(relatorio);
   } catch (erro) {
     if (erro.code === 'ENOENT') {
       return res.status(404).json({ motivo: 'A jornada pública ainda não foi executada.' });
     }
 
-    console.error('Erro ao ler relatório público de CNH:', erro.message);
+    console.error('Erro ao ler relatório de jornada pública:', erro.message);
     res.status(500).json({ motivo: 'Não foi possível ler a jornada pública.' });
   }
 });
 
 app.get('/api/jornada-demo/:id', async (req, res) => {
   try {
-    const arquivo = new URL('./data/jornada-demo.json', import.meta.url);
+    const arquivo = new URL('jornada-demo.json', pastaDados);
     const relatorio = JSON.parse(await lerChecagens(arquivo, 'utf8'));
     const jornada = relatorio.jornadas?.find(item => item.id === req.params.id);
     if (!jornada) {
@@ -499,8 +577,9 @@ app.get('/api/jornada-demo/:id', async (req, res) => {
   }
 });
 
-app.listen(PORT, '0.0.0.0', () => {
+const servidor = app.listen(PORT, '0.0.0.0', () => {
   const intervaloMs = process.env.MONITOR_TESTE === '1' ? 60_000 : 15 * 60_000;
+  console.log(`Piauí no Ar API ouvindo na porta ${servidor.address().port}`);
 
   if (process.env.MONITOR_AO_INICIAR === '1') {
     const agora = Date.now();
@@ -508,7 +587,7 @@ app.listen(PORT, '0.0.0.0', () => {
 
     const precisaChecar = services.some(({ id }) => {
       const horario = Date.parse(ultimasChecagens.get(id)?.checkedAt);
-      return !Number.isFinite(horario) || agora - horario > limite;
+      return !Number.isFinite(horario) || agora - horario >= limite;
     });
 
     if (precisaChecar) {
@@ -523,5 +602,4 @@ app.listen(PORT, '0.0.0.0', () => {
       console.error('Falha na checagem automática:', erro);
     });
   }, intervaloMs).unref();
-  console.log(`Piauí no Ar API ouvindo na porta ${PORT}`);
 });

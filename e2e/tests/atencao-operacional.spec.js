@@ -18,7 +18,7 @@ test('filtra problemas operacionais e restaura o catálogo', async ({ page }) =>
         id: 'portal-servidor',
         name: 'Portal do Servidor',
         category: 'Servidor',
-        url: 'https://portaldoservidor.pi.gov.br/',
+        url: 'https://pidigital.pi.gov.br/app/app-perfil-servidor',
         status: 'offline',
         httpStatus: null,
         erroChecagem: 'CERT_HAS_EXPIRED',
