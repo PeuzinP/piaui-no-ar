@@ -1,11 +1,13 @@
-import { agruparIncidentes } from './incidentes.mjs';
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { abrirChecagensHttp, checarServico } from './checagens-http.mjs';
+import { agruparIncidentes, semRespostaHttp } from './incidentes.mjs';
 import { agruparIncidentesJornada, incidenteSimulado, jornadas, lerExecucoes, lerResultado, pastaDados } from './jornadas.mjs';
 import { estadoRascunho, gerarRascunho } from './ouvidoria.mjs';
 import express from 'express';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const servidorLegado = 'https://portaldoservidor.pi.gov.br/';
 
 const services = [
   {
@@ -98,150 +100,31 @@ app.get('/health', (_req, res) => {
   });
 });
 
-const { mkdir, readFile: lerChecagens, rename, writeFile } =
-  await import('node:fs/promises');
-
-const pastaChecagens = pastaDados;
-const arquivoChecagens = new URL('ultimas-checagens.json', pastaChecagens);
-const arquivoTemporario = new URL('ultimas-checagens.tmp', pastaChecagens);
-const ultimasChecagens = new Map();
-const falhasDeAtualizacao = new Map();
-let filaDeGravacao = Promise.resolve();
-let historicoChecagens = [];
-let registrosSalvos = [];
-const janelaHistoricoMs = 24 * 60 * 60 * 1000;
-
-function filtrarHistorico(registros) {
-  const limite = Date.now() - janelaHistoricoMs;
-  return registros.filter(({ checkedAt }) => Date.parse(checkedAt) >= limite);
-}
-
-function atualizarChecagens(resultados) {
-  for (const { id, ...resultado } of resultados) {
-    ultimasChecagens.set(id, resultado);
-  }
-}
-
-try {
-  let registros = JSON.parse(await lerChecagens(arquivoChecagens, 'utf8'));
-  if (!Array.isArray(registros)) {
-    throw new Error('Formato inválido no arquivo de checagens.');
-  }
-  registros = registros.map(item => item.id === 'portal-servidor' && !item.urlChecada
-    ? { ...item, id: 'portal-servidor-legado', urlChecada: servidorLegado }
-    : item);
-  atualizarChecagens(registros);
-  registrosSalvos = registros;
-  historicoChecagens = filtrarHistorico(registros);
-} catch (erro) {
-  if (erro.code !== 'ENOENT') {
-    console.error('Não foi possível carregar as últimas checagens:', erro);
-  }
-}
-
-function salvarChecagens(resultados) {
-  const gravacao = filaDeGravacao.then(async () => {
-    await mkdir(pastaChecagens, { recursive: true });
-    const todos = [...registrosSalvos, ...resultados];
-    const historico = filtrarHistorico(todos);
-    const ultimas = new Map(ultimasChecagens);
-
-    for (const { id, ...resultado } of resultados) {
-      ultimas.set(id, resultado);
-    }
-
-    // Mantém a última leitura de cada serviço, mesmo fora da janela do histórico.
-    const idsComHistorico = new Set(historico.map(({ id }) => id));
-    const ultimasAntigas = [...ultimas]
-      .filter(([id]) => !idsComHistorico.has(id))
-      .map(([id, resultado]) => ({ id, ...resultado }));
-
-    // Guarda a abertura e a confirmação de incidentes ativos acima da janela exibida ao leitor.
-    const preservadas = [];
-    const recentes = new Set(historico);
-    const antigas = new Set(ultimasAntigas.map(({ id, checkedAt }) => `${id} ${checkedAt}`));
-    for (const { id } of services) {
-      const checagens = todos.filter(checagem => checagem.id === id);
-      const aberto = agruparIncidentes(checagens).find(item => item.estado === 'aberto');
-      if (!aberto) continue;
-      preservadas.push(...checagens.filter(item => !recentes.has(item) &&
-        !antigas.has(`${id} ${item.checkedAt}`) &&
-        (item.checkedAt >= aberto.detectadoEm || item.checkedAt === aberto.ultimoSucessoEm)));
-    }
-
-    const registros = [...preservadas, ...ultimasAntigas, ...historico];
-    await writeFile(arquivoTemporario, JSON.stringify(registros, null, 2), 'utf8');
-    await rename(arquivoTemporario, arquivoChecagens);
-    historicoChecagens = historico;
-    registrosSalvos = registros;
-    atualizarChecagens(resultados);
-  });
-
-  filaDeGravacao = gravacao.catch(() => {});
-  return gravacao;
-}
-
-async function checarServico(servico) {
-  const inicio = performance.now();
-  let status = 'offline';
-  let httpStatus = null;
-  let erroChecagem = null;
-
-  try {
-    const resposta = await fetch(servico.url, {
-      signal: AbortSignal.timeout(10_000),
-    });
-
-    httpStatus = resposta.status;
-    status = resposta.ok ? 'online' : 'offline';
-    await resposta.body?.cancel();
-  } catch (erro) {
-    if (httpStatus === null) {
-      erroChecagem = erro.cause?.code ?? erro.code ?? erro.name ?? 'UNKNOWN';
-    }
-  }
-
-  return {
-    urlChecada: servico.url,
-    status,
-    httpStatus,
-    erroChecagem,
-    responseTimeMs: Math.round(performance.now() - inicio),
-    checkedAt: new Date().toISOString(),
-  };
-}
+const checagensHttp = await abrirChecagensHttp(pastaDados, services.map(({ id }) => id));
 
 app.get('/api/services', (_req, res) => {
-  res.json(services.map((servico) => ({
-    ...servico,
-    ...ultimasChecagens.get(servico.id),
-    falhaAtualizacao: falhasDeAtualizacao.get(servico.id) ?? null,
-    jornadaPublica: jornadas[servico.id]?.sucesso ?? null,
-  })));
+  res.json(services.map((servico) => {
+    const tentativa = checagensHttp.ultimaTentativa(servico.id);
+    return {
+      ...servico,
+      ...checagensHttp.leitura(servico.id),
+      ultimaTentativa: tentativa,
+      falhaAtualizacao: semRespostaHttp(tentativa) ? {
+        tentadoEm: tentativa.checkedAt,
+        codigo: tentativa.erroChecagem ?? null,
+      } : null,
+      jornadaPublica: jornadas[servico.id]?.sucesso ?? null,
+    };
+  }));
 });
 
 let checagemEmAndamento;
 
 function executarChecagens() {
   checagemEmAndamento ??= (async () => {
-    const resultados = await Promise.all(services.map(async (servico) => ({
-      id: servico.id,
-      ...await checarServico(servico),
-    })));
-    // Sem resposta HTTP, a tentativa não substitui a última leitura confirmada.
-    const leituras = resultados.filter(item => item.httpStatus != null);
-    for (const tentativa of resultados) {
-      if (tentativa.httpStatus == null) {
-        falhasDeAtualizacao.set(tentativa.id, {
-          tentadoEm: tentativa.checkedAt,
-          codigo: tentativa.erroChecagem,
-        });
-      }
-    }
-    if (leituras.length) {
-      await salvarChecagens(leituras);
-      for (const leitura of leituras) falhasDeAtualizacao.delete(leitura.id);
-    }
+    const roundId = randomUUID();
+    const resultados = await Promise.all(services.map(servico => checarServico(servico, roundId)));
+    await checagensHttp.salvar(resultados);
     return resultados;
   })().finally(() => {
     checagemEmAndamento = undefined;
@@ -266,7 +149,7 @@ app.get('/api/incidentes/abertos', async (_req, res) => {
   const incidentes = [];
 
   for (const servico of services) {
-    const checagens = registrosSalvos.filter(checagem => checagem.id === servico.id);
+    const checagens = checagensHttp.registros(servico.id);
     const aberto = agruparIncidentes(checagens).find(incidente => incidente.estado === 'aberto');
 
     if (aberto) {
@@ -323,9 +206,7 @@ app.get('/api/services/:id/history', (req, res) => {
     return res.status(404).json({ error: 'Serviço não encontrado.' });
   }
 
-  const checagens = filtrarHistorico(historicoChecagens)
-    .filter((registro) => registro.id === id)
-    .reverse();
+  const checagens = checagensHttp.historico(id);
 
   res.json({
     id,
@@ -352,7 +233,6 @@ app.post('/api/services/check', async (req, res) => {
 
 app.get('/api/diagnostics', async (_req, res) => {
   try {
-    const { readFile } = await import('node:fs/promises');
     const arquivo = new URL('../e2e/diagnostico/ultima-execucao.json', import.meta.url);
     const relatorio = JSON.parse(await readFile(arquivo, 'utf8'));
 
@@ -561,7 +441,7 @@ app.get('/api/jornadas-publicas/:id', async (req, res) => {
 app.get('/api/jornada-demo/:id', async (req, res) => {
   try {
     const arquivo = new URL('jornada-demo.json', pastaDados);
-    const relatorio = JSON.parse(await lerChecagens(arquivo, 'utf8'));
+    const relatorio = JSON.parse(await readFile(arquivo, 'utf8'));
     const jornada = relatorio.jornadas?.find(item => item.id === req.params.id);
     if (!jornada) {
       return res.status(404).json({ motivo: 'Ainda não há uma jornada local para este serviço.' });
@@ -586,7 +466,7 @@ const servidor = app.listen(PORT, '0.0.0.0', () => {
     const limite = 30 * 60_000;
 
     const precisaChecar = services.some(({ id }) => {
-      const horario = Date.parse(ultimasChecagens.get(id)?.checkedAt);
+      const horario = Date.parse(checagensHttp.leitura(id)?.checkedAt);
       return !Number.isFinite(horario) || agora - horario >= limite;
     });
 
@@ -597,9 +477,11 @@ const servidor = app.listen(PORT, '0.0.0.0', () => {
     }
   }
 
-  setInterval(() => {
-    executarChecagens().catch((erro) => {
-      console.error('Falha na checagem automática:', erro);
-    });
-  }, intervaloMs).unref();
+  if (process.env.MONITOR_PERIODICO !== '0') {
+    setInterval(() => {
+      executarChecagens().catch((erro) => {
+        console.error('Falha na checagem automática:', erro);
+      });
+    }, intervaloMs).unref();
+  }
 });
