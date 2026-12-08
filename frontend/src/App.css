@@ -49,7 +49,8 @@ html:has(.modal-servico[open]) { overflow: hidden; }
   background: var(--petroleo);
   color: white;
 }
-.brand { display: flex; align-items: center; gap: 10px; font-size: 1.28rem; font-weight: 800; text-decoration: none; }
+.brand { display: block; width: min(192px, 100%); }
+.brand img { display: block; width: 100%; height: auto; }
 .topbar nav { display: grid; gap: 6px; }
 .topbar nav a {
   display: flex;
@@ -330,6 +331,7 @@ html:has(.modal-servico[open]) { overflow: hidden; }
     padding: 12px 20px;
   }
   .topbar nav { display: flex; flex-wrap: wrap; gap: 2px; }
+  .brand { width: clamp(144px, 46vw, 172px); }
   .topbar nav a { padding-inline: 8px; }
   .rail-caption { display: none; }
 }
