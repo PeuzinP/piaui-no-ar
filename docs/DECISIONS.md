@@ -83,6 +83,10 @@ Status admitidos. **ACEITA**, **PROPOSTA**, **EM AVALIAÇÃO**, **REJEITADA** e 
 
 ## ADR-008 · Armazenamento transacional conforme topologia
 
+### Avaliação inicial · 2026-12-08
+
+Registro histórico **SUBSTITUÍDA** pela decisão posterior de 19/12/2026. O status original da avaliação permanece transcrito abaixo.
+
 - **Data e status.** 2026-12-08 · EM AVALIAÇÃO.
 - **Contexto e problema.** A V2 precisa gravar tentativas e reconstruir estado, inclusive após interrupção. Leitores e escritores podem operar em serviços separados.
 - **Decisão em avaliação.** Começar a V2.1 no armazenamento local atual, por proposta de implementação. Comparar arquivos com contrato formal e SQLite para host único. Considerar PostgreSQL privado no cenário B quando acesso por rede ou concorrência real justificar.
@@ -91,6 +95,22 @@ Status admitidos. **ACEITA**, **PROPOSTA**, **EM AVALIAÇÃO**, **REJEITADA** e 
 - **Consequências e trade-offs.** SQLite exige validar filesystem, acesso e backup. PostgreSQL acrescenta migrations, conexões, custos e manutenção do restore. A escolha de reter ou descartar dados depende da política futura.
 - **Evidências.** [Escritor Playwright](../e2e/jornadas-publicas/relatorios.mjs#L6) · [Persistência da V1](AUDIT-V1.md#persistência-e-integridade) · [Etapas V2](ROADMAP.md#v2--engenharia-de-confiabilidade)
 - **Revisão.** Após ensaio de interrupção e restore e medição de volume, frequência de escrita e requisitos de topologia. A adoção de um banco exige decisão e autorização próprias.
+
+### Decisão · 2026-12-19
+
+- **Data e status.** 2026-12-19 · ACEITA para a V2.2 em host único, com implementação em desenvolvimento e prontidão operacional pendente.
+- **Contexto e problema.** A V2.1 conserva tentativas HTTP em arquivos. Jornadas ainda publicam histórico e snapshot separadamente. Recuperação, identidade e retenção precisam de uma fonte transacional comum aos dois canais.
+- **Decisão.** Usar SQLite via `node:sqlite`, schema versionado e tabelas STRICT, WAL, `synchronous=FULL` e `foreign_keys=ON`. Cada processo terá uma conexão em Worker Thread dedicado, com interface assíncrona, fila, retries e prazos limitados. Transações curtas agrupam observações e transições, sem I/O externo durante a transação. A API e o runner deverão operar sem root (UID/GID 1000:1000), com inicialização reproduzível do diretório SQLite dedicado, separado do legado. Fixar as imagens por digest e manter os avisos de estabilidade do módulo. Preservar JSON/NDJSON e realizar backups em armazenamento independente do volume principal.
+- **Alternativas avaliadas.** Arquivos com journal, bloqueios e compactação próprios exigiriam recriar garantias transacionais. PostgreSQL oferece acesso por rede e concorrência de escritores, com um serviço e manutenção adicionais. SQLite atende ao perfil local medido sem dependências externas ao Node.
+- **Evidências.** As PoCs Windows e Docker (Entregas 1 e 1.1) usaram SQLite 3.54.1, posterior à correção WAL-reset, com Node.js 26.14.0 e 22.23.5 respectivamente. Preservaram 43.200 observações, 1.440 identidades concorrentes, integridade e idempotência. O Docker sem root validou permissões 2770/0660, 16 retries recuperados e restore com WAL/SHM em quarentena. A retenção no processo principal apresentou atraso máximo do event loop de 163,71 ms, contra 5,79 ms com worker dedicado. Backup concorrente em outro volume validou 43.500 observações com a origem em 43.750. Sob escrita intensa, a cópia só terminou após cessar a escrita. Os ensaios são sintéticos e locais.
+- **Consequências e riscos residuais.** WAL requer filesystem local compatível e um único host. Escritores são serializados, e backups concorrentes podem sofrer reinícios. O runtime de referência temporária é Node.js 22.23.5, linha LTS, com `node:sqlite` experimental nessa versão. Revisar o calendário de suporte e correções da linha 22 antes da operação contínua e testar Node.js 24 LTS, incluindo Playwright e a estabilidade efetiva do módulo, antes de trocar o runtime. Durabilidade sob perda do host, backup externo, rollback integral para V2.1 e retenção operacional permanecem sem validação. O runner histórico `fecbe82fc513` ficou indisponível para recriação na PoC.
+- **Escopo da Entrega 2.** Fundação em [backend/persistencia](../backend/persistencia/index.mjs), com caminho explícito, schema inicial, proveniência opcional, transições fornecidas pelo chamador e testes sintéticos. A ordem de publicação das transições é registrada separadamente do horário observado. Importação, reconciliação de eventos tardios, preparação dos volumes, integração, backup externo e corte exigem entregas e autorização próprias. O ADR-005 continua descrevendo a persistência efetivamente usada pelos coletores atuais.
+- **Revisão.** Reavaliar PostgreSQL se os serviços precisarem compartilhar estado entre hosts, o filesystem deixar de atender ao WAL, a contenção superar limites mesmo com transações curtas, ou a política de recuperação não for alcançável. Reavaliar também diante de fim do suporte do runtime ou falhas de integridade observadas.
+
+### Complemento da Entrega 2.1
+
+- **Quality Gate independente.** Correções autorizadas H1, M1, M2 e M5 documentadas com resultados e pendências em [QUALITY-GATE-V2.2.md](QUALITY-GATE-V2.2.md). Identidade HTTP sem attemptId usa hash do conteúdo canônico, e jornada usa serviço e executadoEm literal. A preparação do legado distingue duplicatas, conflitos e registros incompatíveis, preserva a primeira tentativa histórica e o alias Portal do Servidor. A política de retenção e os demais critérios de integração continuam pendentes.
+- **B6 · Suporte.** A revisão independente indica 30/04/2027 como fim de vida da linha Node.js 22. A data requer confirmação documental no calendário oficial antes da integração. A referência temporária validada segue Node.js 22.23.5; a linha 24 LTS continua candidata a avaliação.
 
 ## ADR-009 · Redis, BullMQ e workers adicionais
 

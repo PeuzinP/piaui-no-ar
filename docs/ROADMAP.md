@@ -32,11 +32,13 @@ O planejamento parte da [auditoria da V1](AUDIT-V1.md) de 8 de dezembro de 2026.
 
 ### V2.2 · Integridade, retenção e estados de incidente
 
-- **Status, prioridade e complexidade.** PLANEJADO · P1 (R04), P2 (R06) · média.
+- **Status, prioridade e complexidade.** EM ANDAMENTO · P1 (R04), P2 (R06) · média.
 - **Objetivo e problema.** Manter uma leitura recuperável após escrita parcial e limitar crescimento sem perder contexto de falhas ativas.
-- **Entregáveis.** Fonte canônica de cada observação, projeção do último resultado, validação de relatório, política de retenção, backup/restore de dados e regras explícitas para confirmação, bloqueio, recuperação e substituição por canal. Ensaio comparativo de arquivos, SQLite ou PostgreSQL conforme quantidade de escritores e topologia.
-- **Dependências.** V2.1 para compatibilidade e ADR-005 e ADR-008 para escolher armazenamento. Migrations, se aplicáveis, exigem autorização própria.
+- **Entregáveis.** Fonte canônica de cada observação, projeção do último resultado, validação de relatório, política de retenção, backup/restore de dados e regras explícitas para confirmação, bloqueio, recuperação e substituição por canal. SQLite escolhido para a topologia local após PoCs de concorrência, recuperação e hardening (ADR-008).
+- **Dependências.** V2.1 para compatibilidade e ADR-008 para a decisão de armazenamento. Importação e corte dos dados legados exigem autorização própria.
 - **Aceitação.** Interromper gravações em fixtures preserva a leitura válida ou sinaliza degradação por item. Restore reproduz histórico esperado e chaves de incidentes. Há limites mensuráveis de retenção e teste de ocorrências longas, duplicação, oscilação e recuperação por nova observação.
+- **Entregas incrementais.** 1 e 1.1: PoCs locais de SQLite e hardening aceitas com condições para implementação. 2: fundação isolada de schema e worker assíncrono, exercitada com fixtures sintéticas. Próximas: importação idempotente e reconciliação do legado em ambiente isolado, preparação de imagens e volumes sem root, integração por canal, retenção e ensaios de backup externo e rollback. A V2.2 só será concluída após o Quality Gate operacional e aceite humano.
+- **Quality Gate da Entrega 2.1.** H1/M1/M2/M5 e o histórico B6 foram tratados nesta rodada. O [registro da revisão](QUALITY-GATE-V2.2.md) detalha evidências e critérios pendentes antes da integração, em especial M3 (ordem/estado de incidentes), M4 (respostas tardias) e M6 (concorrência entre processos e custo de lotes). B1–B5, confirmação do suporte do runtime e riscos complementares permanecem sujeitos a tratamento e aceite explícito. Importação isolada e integração continuam condicionadas a nova revisão e autorização.
 - **Conceitos.** Transação, integridade, concorrência, índices, retenção, máquina de estados, RPO e RTO.
 
 ### V2.3 · Saúde dos coletores e confiança na CI
@@ -95,7 +97,7 @@ O planejamento parte da [auditoria da V1](AUDIT-V1.md) de 8 de dezembro de 2026.
 
 ## Condições para adicionar infraestrutura
 
-- **PostgreSQL.** Avaliar quando serviços separados precisarem compartilhar estado transacional, houver múltiplos escritores necessários ou SQLite/arquivos não atenderem integridade e restore. A V2.1 pode começar sem novo banco.
+- **PostgreSQL.** Reavaliar quando serviços em hosts distintos precisarem compartilhar estado transacional, a concorrência de escritores superar os limites medidos ou SQLite não atender integridade e restore (ADR-008).
 - **Redis, BullMQ e novos workers.** Avaliar com atraso sustentado em relação à cadência, necessidade de distribuição ou de fila durável, incluindo o plano de idempotência e falha do broker.
 - **Prometheus, Grafana e OpenTelemetry.** Começar pelo conjunto mínimo de logs, medições e correlação da V2.3. Avaliar séries/alertas dedicados com carga e operação comprovadas. Avaliar traces quando os tempos entre componentes separados exigirem esse detalhamento.
 - **Orçamento.** Comparar alternativas pela medição do piloto local e por estimativas verificadas na etapa de provedor, contemplando armazenamento, Chromium, banco, logs e tráfego. O projeto ainda não tem custo financeiro projetado nesta linha de base.
